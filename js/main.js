@@ -1,0 +1,311 @@
+import { S, open, commit, copy, put, file, snapshot } from './store.js';
+import * as P from './plan.js';
+import * as L from './library.js';
+import * as IO from './io.js';
+import { art, draw } from './art.js';
+import * as R from './review.js';
+
+const $ = s => document.querySelector(s), app = $('#app'), tabs = $('#tabs'), sheet = $('#sheet'), toastEl = $('#toast');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
+const KN = { film: 'Film', episode: 'Episode', series: 'Series', video: 'Video', article: 'Article', album: 'Album', podcast: 'Podcast' };
+const WHEN = { film: 'Evening', episode: 'Evening', video: 'Short break', article: 'Quiet minutes', album: 'Gym or run', podcast: 'Meals or travel' };
+const VERB = { film: 'Watch', episode: 'Watch', video: 'Watch', article: 'Read', album: 'Play', podcast: 'Listen' };
+const I = { swap: '<path d="M4 9h14l-4-4M20 15H6l4 4"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/>', ring: '<circle cx="12" cy="12" r="9.2"/>', ok: '<circle cx="12" cy="12" r="9.2" fill="currentColor"/><path d="m7.8 12.3 2.9 2.9 5.6-6" stroke="var(--card)" stroke-width="2.2"/>', go: '<path d="m9 5 7 7-7 7"/>', today: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', week: '<path d="M5 6h14M5 12h14M5 18h9"/>', add: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', library: '<path d="M5 4v16M10 4v16M14.5 5l4.5 14.5"/>', me: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20q1-6 7.5-6t7.5 6"/>' };
+const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const hm = m => (!m ? '0 min' : m < 60 ? m + ' min' : `${Math.floor(m / 60)} h${m % 60 ? ' ' + m % 60 + ' min' : ''}`).replace(/ /g, '\u00a0');
+const fmt = (d, o) => P.asDate(d).toLocaleDateString('en-IN', o);
+const long = d => fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }), short = d => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' });
+const dayName = d => d === P.today() ? 'Today' : d === P.plus(P.today(), 1) ? 'Tomorrow' : fmt(d, { weekday: 'long' });
+const link = u => /^https:\/\//i.test(u || '') ? u : '';
+let tab = 'today', shownDay = P.today(), step = 0, view = null, undoState = null, filter = '', addMode = 'log', addDraft = {}, newWorker = null;
+
+// ---- saving ----
+async function save(msg, undo) {
+  try { await commit(); if (msg) toast(msg, undo ? 'Undo' : '', undo); return true; } catch { return false; }
+}
+window.addEventListener('savefailed', () => toast('That didn\'t save. Your iPhone may be out of space. I\'ll try again on your next tap.', 'Try again', () => save('Saved')));
+function act(fn, msg) { // every change made this way can be undone in one tap
+  const before = copy(), r = fn(); const text = typeof msg === 'function' ? msg(r) : msg;
+  save(text, text && (() => { put(before); save('Undone'); render(); })); render(); return r;
+}
+let toastT; const hush = () => { if (toastEl.matches(':popover-open')) toastEl.hidePopover(); }; // a message never sits on top of a form
+document.addEventListener('focusin', e => { if (e.target.matches('input,textarea,select')) hush(); });
+function toast(text, btn, fn) {
+  clearTimeout(toastT); if (toastEl.matches(':popover-open')) toastEl.hidePopover();
+  toastEl.innerHTML = `<span>${esc(text)}</span>${btn ? `<button data-a="toast">${esc(btn)}</button>` : ''}`; undoState = fn;
+  toastEl.showPopover(); toastT = setTimeout(() => toastEl.hidePopover(), btn ? 7000 : 3200);
+}
+
+// ---- pieces ----
+const actionIcons = (d, p, i, l, opts = {}) => `${l || p.k === 'episode' ? '' : `<button class="ic" data-a="swap" data-d="${d}" data-k="${p.k}" aria-label="Swap ${esc(i.t)}">${ic('swap')}</button>`}<button class="ic" data-a="about" data-d="${d}" data-k="${p.k}" aria-label="More about ${esc(i.t)}">${ic('more')}</button><button class="ic chk" data-a="done" data-d="${d}" data-k="${p.k}" aria-label="${l ? 'Finished: ' + esc(i.t) + '. Open your notes' : 'Mark ' + esc(i.t) + ' finished'}">${ic(l ? 'ok' : 'ring')}</button>`;
+const openLink = (i, cls, verb) => link(i.url) ? `<a class="${cls}" href="${esc(i.url)}" target="_blank" rel="noopener"><span>${i.k === 'article' && cls === 'lk' ? 'Read the article' : `${verb} ${i.find ? 'in' : 'on'} ${esc(i.at || 'the web')}`}</span></a>` : `<span class="${cls === 'lk' ? 'lk' : 'vh'}"></span>`;
+const warnText = i => [i.warn, i.warn2].filter(Boolean).join('. ');
+const meta = i => [i.k === 'episode' ? `${KN.episode} ${i.n}, season ${i.s}` : i.y && i.k !== 'video' ? `${i.by}, ${i.y}` : i.by, i.lang].filter(Boolean).join(' · ');
+function mustCard(d, p) {
+  const i = P.item(p.id), l = P.logFor(p.id);
+  return `<article class="must${l ? ' done' : ''}"><button class="art" data-a="about" data-d="${d}" data-k="${p.k}" aria-label="About ${esc(i.t)}">${art(i)}</button><div class="in"><p class="s">${l ? 'Done' : 'Today\'s must-do'} · ${KN[i.k]} · ${hm(i.min)}</p><h2 class="ttl" style="margin:2px 0 0">${esc(i.k === 'episode' ? P.item(p.id).by.split(',')[0] + ': ' + i.t : i.t)}</h2><p class="s">${esc(meta(i))}</p><p class="why">${esc(i.why)}</p>${warnText(i) ? `<p class="warn">Contains: ${esc(warnText(i).toLowerCase())}</p>` : ''}<div class="acts">${openLink(i, 'open', VERB[i.k])}${actionIcons(d, p, i, l)}</div></div></article>`;
+}
+const row = (d, p) => { const i = P.item(p.id), l = P.logFor(p.id); return `<li class="row${l ? ' done' : ''}"><button class="top" data-a="about" data-d="${d}" data-k="${p.k}"><span class="thumb art">${art(i)}</span><span><span class="s">${KN[p.k]} · ${hm(i.min)} · ${WHEN[p.k]}</span><span class="nm">${esc(i.t)}</span><span class="s">${esc(i.by)}</span><span class="why">${esc(i.why)}</span></span></button><div class="acts">${openLink(i, 'lk', VERB[p.k])}${actionIcons(d, p, i, l)}</div></li>`; };
+
+// ---- Today ----
+function todayView() {
+  const d = P.today(), day = S.days[d], pause = S.kv.pause;
+  const notes = noteCards(d);
+  if (pause) return `<div class="head"><div><p class="s">${long(d)}</p><h1>Paused</h1></div></div>${notes}<div class="empty">${ic('today')}<p><b>Take your time</b></p><p class="s">Nothing piles up while you're away, and your streak is safe.${pause.until ? ' Your plan restarts on ' + short(P.plus(pause.until, 1)) + '.' : ''}</p></div><button class="cta" data-a="resume">Resume today</button>${doneList(d)}`;
+  if (!day) return `<h1>Today</h1><div class="empty">${ic('today')}<p><b>Your plan starts on 1 January</b></p></div>`;
+  const ps = P.shown(day), left = ps.filter(p => !P.logFor(p.id)), t = P.total(left), must = ps.find(p => p.k === day.must) || ps[0], others = ps.filter(p => p !== must), n = ps.length - left.length;
+  const time = left.length ? [t.eye ? hm(t.eye) + ' to watch and read' : '', t.ear ? hm(t.ear) + ' to hear' : ''].filter(Boolean).join(', ') : 'All done. Go and tell someone about it.';
+  return `<div class="head"><div><p class="s">${long(d)}</p><h1>Today</h1></div><button class="pill" data-a="busy" data-d="${d}" aria-pressed="${day.mode === 'busy'}">Busy day</button></div><p class="s" style="margin-top:4px">${time}${n && left.length ? `. ${n} of ${ps.length} done` : ''}</p>${notes}${must ? mustCard(d, must) : ''}${others.length ? `<h2>${day.mode === 'busy' ? 'Also finished' : 'When you have time'}</h2><ul class="list">${others.map(p => row(d, p)).join('')}</ul>` : day.mode === 'busy' ? '<p class="s c" style="margin-top:18px">That\'s all for a busy day. The rest is off your list.</p>' : ''}${extra(d, ps)}`;
+}
+const loggedOn = (d, ps = []) => P.logs().filter(l => l.date === d && l.status === 'done' && !ps.some(p => p.id === l.lib)).sort((a, b) => a.created < b.created ? -1 : 1);
+const extra = (d, ps) => { const e = loggedOn(d, ps); return e.length ? `<h2>Also logged today</h2><div class="list">${e.map(logRow).join('')}</div>` : ''; };
+const doneList = d => { const e = loggedOn(d); return e.length ? `<h2>Finished today</h2><div class="list">${e.map(logRow).join('')}</div>` : ''; };
+function noteCards(d) {
+  if (newWorker) return `<div class="note"><div><b>An app update is ready</b><p class="s">Your history stays as it is.</p></div><button data-a="reload">Update</button></div>`;
+  const last = S.kv.lastBackup || S.kv.firstUse, age = last ? (Date.now() - new Date(last)) / 864e5 : 0, n = P.logs().length;
+  if (n && age >= 7 && S.kv.backupLater !== d) return `<div class="note"><div><b>Time for a backup</b><p class="s">${S.kv.lastBackup ? 'Your last one was ' + Math.floor(age) + ' days ago.' : 'You haven\'t made one yet.'}</p></div><button data-a="backup">Back up</button><button data-a="backup-later" class="s">Later</button></div>`;
+  const p = P.pace(d);
+  if (p) return p.lighter ? `<div class="note"><div><b>Would a lighter plan help?</b><p class="s">You finish about ${p.per} of ${p.of} a day. I could plan just ${p.keep.map(k => KN[k].toLowerCase()).join(', ')}.</p></div><button data-a="pace" data-k="${p.keep.join()}">Yes</button><button data-a="pace" class="s">No</button></div>` : `<div class="note"><div><b>Two weeks in, and the pace suits you</b><p class="s">You finish about ${p.per} of ${p.of} a day. I'll leave it alone.</p></div><button data-a="pace">OK</button></div>`;
+  return '';
+}
+
+// ---- Week ----
+function dayCard(d, open) {
+  const day = S.days[d]; if (!day) return '';
+  const ps = P.shown(day), must = ps.find(p => p.k === day.must) || ps[0], i = must && P.item(must.id), t = P.total(ps), dn = ps.filter(p => P.logFor(p.id)).length;
+  if (day.mode === 'paused' && !ps.length) return `<div class="day"><div class="in"><b>${short(d)}</b><p class="s">Paused</p></div></div>`;
+  return `<details class="day" data-day="${d}"${open ? ' open' : ''}><summary>${i ? `<span class="mini art">${art(i)}</span>` : ''}<span><span class="s">${dayName(d)}, ${fmt(d, { day: 'numeric', month: 'short' })}${day.mode === 'busy' ? ' · Busy' : ''}</span><span class="nm">${esc(i ? i.t : 'Nothing planned')}</span><span class="s">${d < P.today() ? `${dn} of ${ps.length} done` : [t.eye ? hm(t.eye) + ' to see' : '', t.ear ? hm(t.ear) + ' to hear' : ''].filter(Boolean).join(', ')}</span></span>${ic('go')}</summary><ul>${ps.map(p => { const x = P.item(p.id), l = P.logFor(p.id); return `<li class="${l ? 'done' : ''}"><button data-a="about" data-d="${d}" data-k="${p.k}"><span class="s">${KN[p.k]} · ${hm(x.min)}${x.series ? ' · ' + esc(x.by.split(',')[0]) : ''}${p.k === day.must ? ' · Must-do' : ''}</span><span class="nm">${esc(x.t)}</span></button>${l || p.k === 'episode' ? '' : `<button class="ic" data-a="swap" data-d="${d}" data-k="${p.k}" aria-label="Swap ${esc(x.t)}">${ic('swap')}</button>`}<button class="ic chk" data-a="done" data-d="${d}" data-k="${p.k}" aria-label="${l ? 'Finished' : 'Mark finished'}: ${esc(x.t)}">${ic(l ? 'ok' : 'ring')}</button></li>`; }).join('')}</ul></details>`;
+}
+let openDays = new Set();
+function weekView() {
+  const now = P.today(); if (S.kv.pause) return `<h1>Week</h1><div class="empty">${ic('week')}<p><b>Your plan is paused</b></p><p class="s">Everything waits in order and moves to the day you come back.</p></div><button class="cta" data-a="resume">Resume today</button>`;
+  const ds = Array.from({ length: 7 }, (_, n) => P.plus(now, n)).filter(d => S.days[d]); let theme = '', out = '';
+  for (const d of ds) { const x = S.days[d]; if (x.theme && x.theme !== theme) { theme = x.theme; out += `<h2>${esc(theme)}</h2><p class="s">${esc(x.about || '')}</p>`; } out += dayCard(d, openDays.has(d)); }
+  const past = P.dates().filter(d => d < now && d >= P.plus(now, -21)).reverse();
+  return `<div class="head"><h1>Week</h1><button class="pill" data-a="pause">Pause</button></div>${out || `<div class="empty">${ic('week')}<p><b>Your plan starts on 1 January</b></p></div>`}${past.length ? `<h2>Earlier days</h2><p class="s">Finished something late? Tick it here and it keeps that day's date.</p>${past.map(d => dayCard(d, openDays.has(d))).join('')}` : ''}`;
+}
+
+// ---- Add ----
+const opt = (v, t, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
+function addView() {
+  const a = addDraft, tip = addMode === 'tip', tips = Object.values(S.recs).filter(r => !P.logFor(r.id) && !S.kv.no.includes(r.id)).sort((x, y) => x.created < y.created ? 1 : -1);
+  return `<h1>Add</h1><div class="kinds" style="margin:14px 0 4px" role="group" aria-label="What are you adding?"><button data-a="addmode" data-k="log" aria-pressed="${!tip}">I finished something</button><button data-a="addmode" data-k="tip" aria-pressed="${tip}">A friend's tip</button></div>
+<form id="addform" novalidate><div class="f"><label for="a-t">Title</label><input id="a-t" name="t" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(a.t)}" list="titles" placeholder="${tip ? 'What did they recommend?' : 'What did you finish?'}"><datalist id="titles">${Object.values(S.lib.items).filter(i => i.k !== 'episode').map(i => `<option value="${esc(i.t)}">`).join('')}</datalist></div>
+<div class="f"><span class="lab" id="kl">Kind</span><div class="kinds" role="group" aria-labelledby="kl">${['film', 'series', 'album', 'podcast', 'video', 'article'].map(k => `<button type="button" data-a="addkind" data-k="${k}" aria-pressed="${(a.k || 'film') === k}">${KN[k]}</button>`).join('')}</div></div>
+${tip ? `<div class="f"><label for="a-f">Who told you?</label><input id="a-f" name="from" autocomplete="off" autocapitalize="words" value="${esc(a.from)}" placeholder="Their name"></div><div class="f"><label for="a-u">Link, if you have one</label><input id="a-u" name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" value="${esc(a.url)}" placeholder="https://"></div><div class="f"><label for="a-d">When?</label><select id="a-d" name="day">${opt('', 'Save it for later', a.day || '')}${futureDays().map(d => opt(d, short(d), a.day)).join('')}</select></div>`
+      : `<div class="f"><label for="a-d">When did you finish it?</label><input id="a-d" name="date" type="date" max="${P.today()}" value="${esc(a.date || P.today())}"></div>`}
+<div class="f"><label for="a-b">${{ film: 'Year or director', album: 'Artist', podcast: 'Show' }[a.k || 'film'] || 'Who made it'}, if you like</label><input id="a-b" name="by" autocomplete="off" value="${esc(a.by)}"></div>
+<p id="adderr" class="warn" role="alert"></p><button class="cta" type="submit">${tip ? 'Save the tip' : 'Save it'}</button></form>
+${tips.length ? `<h2>Tips from friends</h2><div class="list">${tips.map(r => { const d = P.dates().find(x => x >= P.today() && S.days[x].picks.some(p => p.id === r.id)); return `<button class="log" data-a="tip" data-id="${r.id}"><span class="thumb art">${art(r)}</span><span><span class="nm">${esc(r.t)}</span><span class="s">${KN[r.k]}${r.from ? ', from ' + esc(r.from) : ''}${d ? ' · ' + short(d) : ''}</span></span></button>`; }).join('')}</div>` : ''}`;
+}
+const futureDays = () => P.dates().filter(d => d >= P.today() && S.days[d].mode !== 'paused').slice(0, 14);
+function submitAdd() {
+  const a = addDraft, t = (a.t || '').trim(), k = a.k || 'film', err = m => { $('#adderr').textContent = m; $('#a-t').focus(); };
+  if (!t) return err('Add a title first.');
+  const lib = Object.values(S.lib.items).find(i => i.k === k && P.norm(i.t) === P.norm(t)), y = +(/\b(19|20)\d\d\b/.exec(a.by || '') || [0])[0] || lib?.y || null, by = (a.by || '').trim() || lib?.by || '';
+  if (addMode === 'tip') {
+    const u = (a.url || '').trim(); if (u && !link(u)) { $('#adderr').textContent = 'That link should start with https://'; $('#a-u').focus(); return; }
+    if (P.logs().some(l => l.k === k && P.norm(l.t) === P.norm(t) && (!l.y || !y || Math.abs(l.y - y) < 2))) return err('You\'ve already logged that one.');
+    const r = { id: 'r-' + P.uid(), k, t, by, y, from: (a.from || '').trim(), url: link(u) || lib?.url || '', at: lib && !u ? lib.at : 'the web', min: lib?.min || null, tags: lib?.tags || [], art: lib?.art || '', why: a.from ? `${a.from.trim()} thinks you should.` : 'You saved this yourself.', ids: lib?.ids, created: new Date().toISOString() };
+    const day = a.day; addDraft = { k };
+    return act(() => { S.recs[r.id] = r; if (day) { if (!P.place(r.id, day)) return 'busy'; } }, x => x ? 'Saved, but that day\'s slot is already finished' : day ? `Planned for ${short(day)}` : 'Tip saved');
+  }
+  const date = a.date || P.today(); if (!/^\d{4}-\d\d-\d\d$/.test(date) || date > P.today()) { $('#adderr').textContent = 'Pick today or an earlier date.'; return; }
+  addDraft = { k }; const old = lib && P.logFor(lib.id);
+  const l = act(() => P.addLog(old || !lib ? { k, t, by, y, tags: lib?.tags, ids: lib?.ids, min: lib?.min, url: lib?.url, art: lib?.art } : lib, date, 'done', { by, y, rewatch: !!old }));
+  P.relay(); replaceSeen(); save(); render(); finish(l.id);
+}
+function replaceSeen() { // a title seen earlier must not stay in the plan. Things finished today stay, with their tick
+  for (const d of P.dates()) if (d >= P.today()) for (const p of [...S.days[d].picks]) { const i = P.item(p.id), l = P.logFor(p.id), before = l && (l.status === 'seen' || l.src || (l.date && l.date < P.iso(new Date(l.created)))); if (i && (!l || before) && p.k !== 'episode' && P.isSeen(i)) { const n = P.candidates(p.k, d, i.min)[0]; if (n) p.id = n.id; else S.days[d].picks = S.days[d].picks.filter(x => x !== p); } }
+}
+
+// ---- Library (simple for now) ----
+const logRow = l => `<button class="log" data-a="log" data-id="${l.id}"><span class="thumb art">${art(l)}</span><span><span class="nm">${esc(l.t)}</span><span class="s">${KN[l.k]}${l.date ? ' · ' + short(l.date) : ' · Seen before'}${l.rating ? ' · <span aria-label="' + l.rating + ' out of 5">' + R.stars(l.rating) + '</span>' : ''}</span></span></button>`;
+const found = () => P.logs().filter(l => !filter || P.norm(l.t + l.by + (l.review || '') + (l.from || '')).includes(P.norm(filter))).sort((a, b) => ((b.date || '') + b.created) < ((a.date || '') + a.created) ? -1 : 1);
+const results = () => { const f = found(); return f.length ? `<div class="list">${f.slice(0, 200).map(logRow).join('')}</div>${f.length > 200 ? `<p class="s c" style="margin-top:12px">Showing the latest 200 of ${f.length}. Search to find the rest.</p>` : ''}` : `<div class="empty">${ic('library')}<p><b>Nothing matches</b></p><p class="s">Try part of a title or a name.</p></div>`; };
+function libraryView() {
+  if (!P.logs().length) return `<h1>Library</h1><div class="empty">${ic('library')}<p><b>Your history starts with one tick</b></p><p class="s">Finish something on Today, or add what you've seen before.</p></div><button class="cta" data-a="tab" data-k="add">Add something</button>`;
+  return `<h1>Library</h1><div class="f"><label class="vh" for="find">Search your history</label><input id="find" type="search" value="${esc(filter)}" placeholder="Search titles and notes"></div><div id="res">${results()}</div>`;
+}
+
+// ---- Me ----
+function meView() {
+  const n = P.logs().filter(l => l.status === 'done').length, st = P.streak(), s = S.kv.settings, i = S.libInfo;
+  return `<h1>Me</h1><p class="s" style="margin-top:4px">${n} finished${st ? ` · ${st}-day streak` : ''}</p>
+<h2>Keep it safe</h2><p class="s">Your history is only on this device. Deleting the app icon can erase it, so save a backup each week.</p><div class="menu"><button data-a="backup"><span>Back up now</span><span class="s">${S.kv.lastBackup ? short(P.iso(new Date(S.kv.lastBackup))) : 'Never'}</span></button><button data-a="restore">Restore a backup</button><button data-a="snaps">Undo a restore</button><button data-a="sheet-out">Export a spreadsheet</button></div>
+<h2>Letterboxd</h2><div class="menu"><button data-a="lb-in">Import your export file</button><button data-a="lb-out">Export films for Letterboxd</button></div>
+<h2>Your picks</h2><div class="menu"><button data-a="setup">Taste and services</button><button data-a="paste">Paste titles you've seen</button><button data-a="kinds"><span>What to plan each day</span><span class="s">${s.kinds.length} of 6</span></button>${S.kv.pause ? '<button data-a="resume">Resume my plan</button>' : '<button data-a="pause">Pause for a while</button>'}</div>
+<h2>About</h2><div class="menu"><button data-a="check"><span>Check for new picks</span><span class="s">Updated ${short(i.updated)}</span></button></div>
+<p class="src">Nothing you log leaves this device unless you share it. Series details from <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA</a>. Film facts from <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a>. Album and podcast details and covers from Apple. Video pictures from YouTube.</p>`;
+}
+
+// ---- first opening ----
+function setupView() {
+  const kv = S.kv, last = 3;
+  if (step === 0) return `<div class="start"><div class="six">${['f-the-platform-2019', 'e-severance-1-1', 'v-KxDwieKpawg', 'r-experimental-history-com-p-good-conversations-ha', 'a-1816313639', 'p-1000809117064'].map(x => `<span class="art">${draw(S.lib.items[x] || { k: 'film', t: x })}</span>`).join('')}</div><h1>Six good things a day</h1><p style="margin-top:8px">A film, an episode, a video, an article, an album and a podcast. Finish what you like, and skip the rest without guilt.</p><button class="cta" data-a="next">Set up my taste</button><button class="cta alt" data-a="backup-in">I have a backup</button></div>`;
+  const foot = `<div class="foot"><button class="cta" data-a="${step === last ? 'finish-setup' : 'next'}">${step === last ? (kv.settings.setup ? 'Done' : 'Show me today') : 'Next'}</button></div>`;
+  const back = `<div class="nav" style="padding:0"><button data-a="back">Back</button><span class="s">${step} of ${last}</span></div>`;
+  if (step === 1) return `<div class="start-body">${back}<h1>How well do you know these?</h1><p class="s" style="margin-top:6px">Tap what fits. Anything you've tried won't be picked for you. You can skip the rest.</p>${S.lib.taste.map(t => { const key = t.t + '|' + t.k, cur = kv.taste[key]; return `<div class="taste" role="radiogroup" aria-label="${esc(t.t)}"><span class="nm">${esc(t.t)}</span><span class="s">${esc(t.by)}</span><div class="seg">${[['loved', 'Loved'], ['fine', 'Fine'], ['disliked', 'Disliked'], ['', 'Not tried']].map(([v, n]) => `<button role="radio" aria-checked="${(cur || '') === v}" data-a="taste" data-id="${esc(key)}" data-k="${v}">${n}</button>`).join('')}</div></div>`; }).join('')}${foot}</div>`;
+  if (step === 2) return `<div class="start-body">${back}<h1>Where can you watch?</h1><p class="s" style="margin-top:6px">Films and series from services you turn off get replaced.</p><div class="menu" style="margin-top:18px">${['Netflix', 'Prime Video', 'JioHotstar', 'Apple TV', 'SonyLIV', 'ZEE5', 'MUBI'].map(s => `<label><span>${s}</span><input type="checkbox" data-c="service" value="${s}"${kv.settings.services.includes(s) ? ' checked' : ''}></label>`).join('')}</div>${foot}</div>`;
+  return `<div class="start-body">${back}<h1>What have you already seen?</h1><p class="s" style="margin-top:6px">I'll keep these out of your picks. You can do this later in Me.</p><div class="menu" style="margin-top:18px"><button data-a="lb-in">Import a Letterboxd file</button><button data-a="paste">Paste a list of titles</button></div><p class="s">${P.logs().length ? P.logs().length + ' titles in your history so far.' : ''}</p>${foot}</div>`;
+}
+
+// ---- sheets ----
+function show(html, onclose) {
+  sheet.innerHTML = html; view = onclose || null; if (!sheet.open) { sheet.showModal(); sheet.focus(); if (toastEl.matches(':popover-open')) { toastEl.hidePopover(); toastEl.showPopover(); } }
+  sheet.querySelector('.body')?.scrollTo(0, 0); grow();
+}
+const close = () => sheet.open && sheet.close();
+sheet.addEventListener('close', () => { if (sheet.open) return; const f = view; view = null; sheet.innerHTML = ''; f?.(); render(); });
+sheet.addEventListener('click', e => { if (e.target === sheet) close(); });
+const nav = (l, r = '') => `<div class="nav">${l || '<span></span>'}${r || '<button data-a="close">Close</button>'}</div>`;
+function grow() { sheet.querySelectorAll('textarea').forEach(t => { t.style.height = 'auto'; t.style.height = Math.max(t.scrollHeight, 74) + 'px'; }); }
+
+function about(d, k) {
+  const day = S.days[d], p = day?.picks.find(x => x.k === k), i = P.item(p?.id); if (!i) return close();
+  const l = P.logFor(p.id), at = `data-d="${d}" data-k="${k}"`, future = d >= P.today(), personal = P.why(i);
+  show(`${nav()}<div class="body"><div class="poster art${i.art ? ' sq' : ''}">${art(i)}</div><h2 id="sh" class="ttl c" style="margin:0">${esc(i.t)}</h2><p class="s c">${esc(meta(i))}</p><p class="s c">${KN[i.k]} · ${hm(i.min)} · ${WHEN[k]}</p><p style="margin-top:14px">${esc(i.why)}</p>${personal ? `<p class="s" style="margin-top:6px">${esc(personal)}</p>` : ''}${warnText(i) ? `<p class="warn">Contains: ${esc(warnText(i).toLowerCase())}</p>` : ''}${openLink(i, 'cta', VERB[i.k])}${l ? `<button class="cta alt" data-a="log" data-id="${l.id}">Your notes</button>` : `<button class="cta alt" data-a="done" ${at}>I finished it</button>`}
+${i.chk ? `<p class="s" style="margin-top:12px">${esc(i.chk)}. Last checked ${short(i.on)}. ${i.find ? 'The link opens a search there. ' : ''}If it isn't there, swap it.</p>` : i.on ? `<p class="s" style="margin-top:12px">Link checked ${short(i.on)}.</p>` : ''}
+${l ? '' : `<div class="menu">${k !== 'episode' ? `<button data-a="swap" ${at}>Swap for something else</button><button data-a="seen" ${at}>Already seen it</button><button data-a="no" ${at}>Not for me</button>${future ? `<button data-a="move" ${at}>Move to another day</button>` : ''}` : `<button data-a="seen" ${at}>I've seen this episode</button><button data-a="drop" data-id="${i.series}">Drop this series</button>`}${future && day.must !== k ? `<button data-a="must" ${at}>Make it the must-do</button>` : ''}</div>`}
+${l && i.next ? remember(i) : ''}</div>`);
+}
+const remember = i => `<h2>Worth remembering</h2><div class="box"><h3>Why it matters</h3><p>${esc(i.matter)}</p></div>${i.fact ? `<div class="box"><h3>One checked fact</h3><p>${esc(i.fact)}</p></div>` : ''}<div class="box"><h3>Try next</h3><p>${esc(i.next)}</p></div>`;
+
+// finishing: the entry is saved before this opens, and every letter typed is saved as it is typed
+const half = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 6 6.5.9-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.1 1.1-6.5L2.6 9.5l6.5-.9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="m12 2.6 2.9 6 6.5.9-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.1 1.1-6.5L2.6 9.5l6.5-.9z" fill="currentColor" style="clip-path:inset(0 ${100 - n * 100}% 0 0)"/></svg>`;
+const starsHTML = l => `<div class="stars" role="group" aria-label="Your rating${l.rating ? ', ' + l.rating + ' out of 5' : ''}">${[1, 2, 3, 4, 5].map(n => `<span class="star">${half(Math.max(0, Math.min(1, (l.rating || 0) - n + 1)))}<button data-a="rate" data-id="${l.id}" data-k="${n - .5}" aria-label="${n - .5} out of 5" aria-pressed="${l.rating === n - .5}"></button><button data-a="rate" data-id="${l.id}" data-k="${n}" aria-label="${n} out of 5" aria-pressed="${l.rating === n}"></button></span>`).join('')}</div>`;
+const withAsk = l => ({ ...l, ask: P.item(l.lib)?.ask });
+function finish(id) {
+  const l = S.log[id]; if (!l) return close();
+  show(`${nav(`<button data-a="unlog" data-id="${id}">Undo</button>`, '<button data-a="close">Just log it</button>')}<div class="body"><p class="s c">Saved${l.date ? ' for ' + short(l.date) : ''}</p><h2 id="sh" class="ttl c" style="margin:0">${esc(l.t)}</h2><div id="stars">${starsHTML(l)}</div>${R.questions(withAsk(l)).map(([k, q, ph]) => `<div class="f"><label for="q-${k}">${esc(q)}</label><textarea id="q-${k}" data-q="${k}" data-id="${id}" rows="2" placeholder="${esc(ph)}">${esc(l.answers?.[k])}</textarea></div>`).join('')}<p class="s">Type, or use the microphone on your keyboard.</p><button class="cta" data-a="${R.reviewable(l) ? 'write' : 'after'}" data-id="${id}">${R.reviewable(l) ? 'Write my review' : 'Save and see why it matters'}</button></div>`);
+}
+let turn = 0;
+function write(id) {
+  const l = S.log[id]; if (!l.review) { l.review = R.draft(l, turn = 0); l.updated = new Date().toISOString(); save(); }
+  const any = Object.values(l.answers).some(x => x?.trim()), film = l.k === 'film';
+  show(`${nav(`<button data-a="finish" data-id="${id}">Back</button>`, `<button data-a="after" data-id="${id}">Next</button>`)}<div class="body"><h2 id="sh" class="ttl c" style="margin:0">Your review</h2><p class="s c">${esc(l.t)}${l.rating ? ' · ' + R.stars(l.rating) : ''}</p><label class="vh" for="rev">Your review</label><textarea id="rev" class="rev" data-rev="${id}" style="margin-top:14px" placeholder="Write a line or two.">${esc(l.review)}</textarea><p class="s" style="margin-top:8px">${any ? 'Made only from your answers. Change anything.' : 'You didn\'t answer the questions, so this is blank. Write it, or go back.'}</p>
+${film ? `<button class="cta" data-a="to-lb" data-id="${id}">Copy and open Letterboxd</button>` : `<button class="cta" data-a="card" data-id="${id}">Make a share card</button>`}
+<div class="menu">${any ? `<button data-a="again" data-id="${id}">Arrange it another way</button>` : ''}${any || l.review ? `<button data-a="polish" data-id="${id}">Copy a prompt for Claude</button>` : ''}${film ? `<button data-a="card" data-id="${id}">Make a share card</button>` : `<button data-a="copy" data-id="${id}">Copy the review</button>`}</div></div>`);
+}
+function after(id) { const l = S.log[id], i = P.item(l.lib); if (!i?.next) return close(); show(`${nav(`<button data-a="${R.reviewable(l) ? 'write' : 'finish'}" data-id="${id}">Back</button>`, '<button data-a="close">Done</button>')}<div class="body"><h2 id="sh" class="ttl" style="margin:0">${esc(l.t)}</h2>${remember(i)}<button class="cta" data-a="close">Done</button></div>`); }
+function logSheet(id) {
+  const l = S.log[id], i = P.item(l?.lib); if (!l) return close(); const ans = R.questions(withAsk(l)).filter(([k]) => l.answers?.[k]);
+  show(`${nav()}<div class="body"><div class="poster art${l.art ? ' sq' : ''}">${art(l)}</div><h2 id="sh" class="ttl c" style="margin:0">${esc(l.t)}</h2><p class="s c">${esc([KN[l.k], l.by, l.from ? 'from ' + l.from : ''].filter(Boolean).join(' · '))}</p>${starsHTML(l)}${l.review ? `<div class="box"><p>${esc(l.review)}</p></div>` : ''}${ans.map(([k, q]) => `<div class="box"><h3>${esc(q)}</h3><p>${esc(l.answers[k])}</p></div>`).join('')}<div class="f"><label for="ld">Finished on</label><input id="ld" type="date" max="${P.today()}" data-date="${id}" value="${esc(l.date)}"></div><div class="menu"><button data-a="finish" data-id="${id}">${ans.length ? 'Edit your answers' : 'Answer the questions'}</button>${R.reviewable(l) ? `<button data-a="write" data-id="${id}">${l.review ? 'Edit or share the review' : 'Write a review'}</button>` : ''}<button class="red" data-a="unlog" data-id="${id}">Remove from history</button></div>${i?.next ? remember(i) : ''}</div>`);
+}
+const ask = (title, text, buttons) => show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 8px">${esc(title)}</h2><p>${esc(text)}</p>${buttons}</div>`);
+async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch { const x = document.createElement('textarea'); x.value = t; (sheet.open ? sheet : document.body).append(x); x.select(); const ok = document.execCommand('copy'); x.remove(); return ok; } }
+function chooseFile(accept, fn) { const f = document.createElement('input'); f.type = 'file'; f.accept = accept; f.onchange = async () => { if (f.files[0]) try { await fn(f.files[0]); } catch (e) { ask('That didn\'t work', e.message || 'The file couldn\'t be read. Nothing was changed.', '<button class="cta" data-a="close">OK</button>'); } }; window.__file = f; f.click(); }
+let pending = null;
+
+// ---- every tap ----
+const A = {
+  tab: e => { tab = e.k; close(); hush(); render(true); },
+  toast: () => { const f = undoState; undoState = null; toastEl.hidePopover(); f?.(); },
+  close, next: () => { step++; render(true); }, back: () => { step--; if (step < 1 && S.kv.settings.setup) { step = 0; tab = 'me'; S.kv.redo = false; } render(true); },
+  setup: () => { step = 1; S.kv.redo = true; render(true); },
+  taste: e => { if (e.k) S.kv.taste[e.id] = e.k; else delete S.kv.taste[e.id]; e.el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', b === e.el)); save(); },
+  'finish-setup': async () => { S.kv.settings.setup = true; S.kv.redo = false; S.kv.firstUse ??= new Date().toISOString(); refit(); tab = 'today'; step = 0; navigator.storage?.persist?.().catch(() => {}); await save(); render(true); },
+  about: e => about(e.d, e.k), log: e => logSheet(e.id), finish: e => finish(e.id), write: e => write(e.id), after: e => after(e.id),
+  done: e => { const p = S.days[e.d]?.picks.find(x => x.k === e.k), i = P.item(p?.id), l = P.logFor(p?.id); if (!i) return; if (l) return logSheet(l.id); const n = P.addLog(i, e.d < P.today() ? e.d : P.today()); save(); finish(n.id); },
+  unlog: e => { const l = S.log[e.id]; if (!l) return; close(); act(() => { delete S.log[e.id]; P.relay(); }, 'Removed from history'); },
+  rate: e => { const l = S.log[e.id], n = +e.k; l.rating = l.rating === n ? null : n; l.updated = new Date().toISOString(); save(); const s = sheet.querySelector('.stars'), t = document.createElement('div'); t.innerHTML = starsHTML(l); s.replaceWith(t.firstChild); sheet.querySelector(`[data-a=rate][data-k="${n}"]`)?.focus(); },
+  swap: e => { const was = P.item(S.days[e.d].picks.find(p => p.k === e.k)?.id), n = P.candidates(e.k, e.d, was?.min)[0]; if (!n) return toast('Nothing left to swap it with yet.'); close(); act(() => P.swap(e.d, e.k, 'swap'), `Swapped for ${n.t}`); },
+  seen: e => { close(); act(() => P.swap(e.d, e.k, 'seen'), 'Logged as seen'); }, no: e => { close(); act(() => P.swap(e.d, e.k, 'no'), 'Got it. Fewer like that.'); },
+  drop: e => { const s = S.lib.series.find(x => x.id === e.id); close(); act(() => P.drop(e.id), `Dropped ${s.t}`); },
+  must: e => { close(); act(() => { S.days[e.d].must = e.k; }, 'Must-do changed'); },
+  move: e => show(`${nav(`<button data-a="about" data-d="${e.d}" data-k="${e.k}">Back</button>`)}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">Move to which day?</h2><p class="s">It trades places with that day's ${KN[e.k].toLowerCase()}.</p><div class="menu">${futureDays().filter(d => d !== e.d && !P.logFor(S.days[d].picks.find(p => p.k === e.k)?.id)).map(d => `<button data-a="move-to" data-d="${e.d}" data-k="${e.k}" data-id="${d}"><span>${short(d)}</span><span class="s">${esc(P.item(S.days[d].picks.find(p => p.k === e.k)?.id)?.t || 'Free')}</span></button>`).join('')}</div></div>`),
+  'move-to': e => { close(); act(() => P.move(e.d, e.k, e.id), `Moved to ${short(e.id)}`); },
+  busy: e => { const day = S.days[e.d]; if (day.mode === 'busy') return act(() => P.busy(e.d), 'Back to the full day'); const ps = P.shown(day).filter(p => !P.logFor(p.id)).sort((a, b) => P.item(a.id).min - P.item(b.id).min); if (!ps.length) return toast('You\'ve finished everything already.'); show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">Keep just one</h2><p class="s">The rest leaves today. Nothing carries over, and your streak is safe.</p><div class="menu">${ps.map(p => `<button data-a="busy-set" data-d="${e.d}" data-k="${p.k}"><span>${esc(P.item(p.id).t)}<br><span class="s">${KN[p.k]}${p.k === day.must ? ', your must-do' : ''}</span></span><span class="s">${hm(P.item(p.id).min)}</span></button>`).join('')}</div></div>`); },
+  'busy-set': e => { close(); act(() => P.busy(e.d, e.k), 'Busy day on'); },
+  pause: () => show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">Pause your plan</h2><p class="s">For travel, exams or illness. Your picks wait and nothing piles up.</p><div class="f"><label for="pu">Back on, if you know</label><input id="pu" type="date" min="${P.plus(P.today(), 1)}"></div><button class="cta" data-a="pause-go">Pause now</button></div>`),
+  'pause-go': () => { const v = $('#pu').value, back = v > P.today() ? P.plus(v, -1) : null; close(); act(() => P.pause(P.today(), back), 'Paused'); },
+  resume: () => act(() => P.resume(), 'Welcome back'),
+  pace: e => act(() => { S.kv.paceAsked = P.today(); if (e.k) S.kv.settings.kinds = e.k.split(','); }, e.k ? 'Lighter plan on' : ''),
+  addmode: e => { keep(); addMode = e.k; render(); }, addkind: e => { keep(); addDraft.k = e.k; render(); },
+  tip: e => { const r = S.recs[e.id]; show(`${nav()}<div class="body"><div class="poster art">${art(r)}</div><h2 id="sh" class="ttl c" style="margin:0">${esc(r.t)}</h2><p class="s c">${esc([KN[r.k], r.by, r.from ? 'from ' + r.from : ''].filter(Boolean).join(' · '))}</p>${link(r.url) ? openLink(r, 'cta', 'Open') : ''}<button class="cta alt" data-a="tip-done" data-id="${r.id}">I finished it</button><h2>Put it on a day</h2><p class="s">It takes the ${KN[r.k === 'series' ? 'film' : r.k].toLowerCase()} slot. What was there goes back in the pile.</p><div class="menu">${futureDays().map(d => `<button data-a="tip-day" data-id="${r.id}" data-d="${d}">${short(d)}</button>`).join('')}<button class="red" data-a="tip-del" data-id="${r.id}">Delete this tip</button></div></div>`); },
+  'tip-done': e => { const n = P.addLog(S.recs[e.id], P.today()); save(); finish(n.id); }, 'tip-day': e => { close(); act(() => P.place(e.id, e.d), ok => ok ? `Planned for ${short(e.d)}` : 'That slot is already finished'); },
+  'tip-del': e => { close(); act(() => { for (const x of Object.values(S.days)) for (const p of [...x.picks]) if (p.id === e.id) { const n = P.candidates(p.k, x.date, 60)[0]; if (n) p.id = n.id; else x.picks = x.picks.filter(q => q !== p); } delete S.recs[e.id]; }, 'Tip deleted'); },
+  again: e => { const l = S.log[e.id], old = l.review; l.review = R.draft(l, ++turn); l.updated = new Date().toISOString(); $('#rev').value = l.review; save('Rearranged', () => { l.review = old; if ($('#rev')) $('#rev').value = old; save(); }); },
+  copy: async e => toast(await copyText(S.log[e.id].review) ? 'Copied' : 'Couldn\'t copy. Select the text and copy it.'),
+  'to-lb': async e => { const l = S.log[e.id], u = l.ids?.lb ? 'https://letterboxd.com/film/' + l.ids.lb + '/' : 'https://letterboxd.com/search/films/' + encodeURIComponent(l.t) + '/'; const w = window.open('', '_blank'); const ok = await copyText(l.review); if (w) { w.opener = null; w.location = u; } else location.href = u; toast(ok ? 'Copied. Paste it on Letterboxd.' : 'Couldn\'t copy. Select the text and copy it.'); },
+  polish: async e => { const ok = await copyText(R.polish(S.log[e.id])); toast(ok ? 'Prompt copied. Paste it into Claude.' : 'Couldn\'t copy the prompt.', ok ? 'Open Claude' : '', () => window.open('https://claude.ai/new', '_blank', 'noopener')); },
+  card: async e => { const l = S.log[e.id]; try { await IO.give('review-' + P.norm(l.t).slice(0, 30) + '.png', await R.card(l), 'image/png'); } catch { toast('Couldn\'t make the card.'); } },
+  backup: async () => { const at = new Date().toISOString(); if (await IO.give(`six-a-day-backup-${P.today()}.json`, IO.backup(), 'application/json')) { S.kv.lastBackup = at; await save('Backup made. Keep it in Files or iCloud Drive.'); render(); } },
+  'backup-later': () => { S.kv.backupLater = P.today(); save(); render(); },
+  restore: () => pickBackup(), 'backup-in': () => pickBackup(),
+  'restore-go': async e => { const b = pending; pending = null; try { await IO.restore(b, e.k); step = 0; tab = 'today'; close(); render(true); toast(e.k === 'replace' ? 'Backup restored' : 'Backup added to your history'); } catch (x) { ask('Nothing was changed', x.message || 'The backup couldn\'t be restored.', '<button class="cta" data-a="close">OK</button>'); } },
+  snaps: async () => { const l = (await file.get('snapshots')) || []; ask('Undo a restore', l.length ? 'I keep a copy of your history from just before each restore.' : 'There\'s nothing to undo. A safety copy appears here after you restore a backup.', l.length ? `<div class="menu">${l.map((x, n) => `<button data-a="snap-go" data-k="${n}"><span>${new Date(x.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span><span class="s">${Object.keys(x.data.log).length} entries</span></button>`).join('')}</div>` : ''); },
+  'snap-go': async e => { const l = await file.get('snapshots'), d = l[+e.k].data; await snapshot('Before going back'); put(d); P.ensure(); await save(); close(); render(true); toast('Your earlier history is back'); },
+  'sheet-out': () => IO.give(`six-a-day-${P.today()}.csv`, IO.sheet(), 'text/csv'),
+  'lb-out': () => IO.films().length ? IO.give(`letterboxd-${P.today()}.csv`, IO.letterboxd(), 'text/csv') : toast('Finish a film first, then export.'),
+  'lb-in': () => chooseFile('.zip,.csv,application/zip,text/csv', async f => { const list = await IO.readLetterboxd(f); pending = list; ask(`${list.length} ${list.length === 1 ? 'film' : 'films'} found`, 'They go into your history with your dates, ratings and reviews. Films already there are skipped.', '<button class="cta" data-a="lb-go">Import them</button>'); }),
+  'lb-go': () => { const l = pending; pending = null; close(); act(() => { const n = IO.addFilms(l, 'letterboxd'); replaceSeen(); return n; }, n => n ? `${n} ${n === 1 ? 'film' : 'films'} added` : 'They were all here already'); },
+  paste: () => show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">Titles you've seen</h2><p class="s">One title per line. Add the year if you know it, like Parasite 2019.</p><div class="f"><label class="vh" for="pt">Titles</label><textarea id="pt" rows="8"></textarea></div><button class="cta" data-a="paste-go">Add them</button></div>`),
+  'paste-go': () => { const list = $('#pt').value.split(/\n/).map(x => x.trim()).filter(Boolean).map(IO.line).filter(x => x.t); if (!list.length) return toast('Add at least one title.'); close(); act(() => { const n = IO.addFilms(list, 'pasted'); IO.tidyPasted(); replaceSeen(); P.relay(); return n; }, n => n ? `${n} added as seen` : 'They were all here already'); },
+  kinds: () => show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">What to plan each day</h2><p class="s">Turn off anything you never get to.</p><div class="menu">${P.KINDS.map(k => `<label><span>${KN[k]}</span><input type="checkbox" data-c="kind" value="${k}"${S.kv.settings.kinds.includes(k) ? ' checked' : ''}></label>`).join('')}</div></div>`),
+  check: async () => { if (!navigator.onLine) return toast('You\'re offline. Your current picks still work.'); try { const r = await L.update(); await save(); render(); toast(r === 'new' ? 'New picks are in' : 'You have the latest picks'); } catch { toast('The new picks didn\'t pass the check, so I kept the old ones.'); } },
+  reload: () => { newWorker?.postMessage('go'); }
+};
+const pickBackup = () => chooseFile('.json,application/json', async f => { const b = IO.readBackup(await f.text()); pending = b; const n = Object.keys(b.log).length, mine = P.logs().length; ask('Restore this backup?', `Made on ${new Date(b.exported).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}, with ${n} ${n === 1 ? 'entry' : 'entries'}. ${mine ? `You have ${mine} here now. I'll keep a safety copy first.` : ''}`, `${mine ? '<button class="cta" data-a="restore-go" data-k="merge">Add to what I have</button><button class="cta alt" data-a="restore-go" data-k="replace">Replace everything here</button>' : '<button class="cta" data-a="restore-go" data-k="replace">Restore it</button>'}`); });
+function refit() { // after taste or services change: future picks they have seen, or can't get, are replaced
+  if (!Object.keys(S.days).length) { P.ensure(); return; }
+  for (const d of P.dates()) if (d >= P.today()) for (const p of [...S.days[d].picks]) { const i = P.item(p.id); if (!i || P.logFor(p.id) || p.k === 'episode' || i.from !== undefined) continue; if (P.isSeen(i) || (i.k === 'film' && !S.kv.settings.services.includes(i.at))) { const n = P.candidates(p.k, d, i.min)[0]; if (n) p.id = n.id; else S.days[d].picks = S.days[d].picks.filter(x => x !== p); } }
+  P.relay();
+}
+function keep() { const f = $('#addform'); if (f) for (const x of f.elements) if (x.name) addDraft[x.name] = x.value; }
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]'); if (!el) return; const f = A[el.dataset.a]; if (!f) return;
+  try { f({ el, ...el.dataset }); } catch (x) { console.error(x); toast('Something went wrong there. Nothing was lost.'); }
+});
+document.addEventListener('submit', e => { e.preventDefault(); keep(); submitAdd(); });
+document.addEventListener('input', e => {
+  const t = e.target, D = t.dataset;
+  if (D.q) { const l = S.log[D.id]; l.answers[D.q] = t.value; l.updated = new Date().toISOString(); save(); grow(); }
+  else if (D.rev) { const l = S.log[D.rev]; l.review = t.value; l.updated = new Date().toISOString(); save(); grow(); }
+  else if (t.id === 'find') { filter = t.value; $('#res').innerHTML = results(); }
+  else if (t.form?.id === 'addform') keep();
+});
+document.addEventListener('change', e => {
+  const t = e.target, D = t.dataset, set = (list) => t.checked ? [...new Set([...list, t.value])] : list.filter(x => x !== t.value);
+  if (D.c === 'service') { S.kv.settings.services = set(S.kv.settings.services); save(); }
+  if (D.c === 'kind') { const n = P.KINDS.filter(k => set(S.kv.settings.kinds).includes(k)); if (!n.length) { t.checked = true; return toast('Keep at least one.'); } S.kv.settings.kinds = n; save(); }
+  if (D.date) { const l = S.log[D.date]; if (/^\d{4}-\d\d-\d\d$/.test(t.value) && t.value <= P.today()) { l.date = t.value; if (l.status === 'seen') l.status = 'done'; l.updated = new Date().toISOString(); save('Date changed'); } else t.value = l.date || ''; }
+});
+document.addEventListener('toggle', e => { const d = e.target.dataset?.day; if (d) e.target.open ? openDays.add(d) : openDays.delete(d); }, true);
+
+// ---- drawing the screen ----
+function render(top) {
+  const setup = !S.kv.settings?.setup || S.kv.redo, y = scrollY;
+  tabs.hidden = setup;
+  app.innerHTML = setup ? setupView() : { today: todayView, week: weekView, add: addView, library: libraryView, me: meView }[tab]();
+  if (!setup) tabs.innerHTML = [['today', 'Today'], ['week', 'Week'], ['add', 'Add'], ['library', 'Library'], ['me', 'Me']].map(([k, n]) => `<button data-a="tab" data-k="${k}"${tab === k ? ' aria-current="page"' : ''}>${ic(k)}<span>${n}</span></button>`).join('');
+  if (top === true) { scrollTo(0, 0); app.focus({ preventScroll: true }); } else scrollTo(0, y);
+}
+async function newDay() { // midnight, or coming back after a while
+  if (P.today() === shownDay || !S.lib) return; shownDay = P.today();
+  if (S.kv.settings.setup) { P.ensure(); await save(); if (!sheet.open) render(true); }
+}
+setInterval(newDay, 20000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { newDay(); quiet(); } });
+let lastCheck = 0;
+async function quiet() { // at most one silent check an hour, never while a sheet is open
+  if (!navigator.onLine || sheet.open || !S.kv.settings?.setup || Date.now() - lastCheck < 36e5) return; lastCheck = Date.now();
+  try { if (await L.update() === 'new') { await save(); render(); } } catch { /* old library stays */ }
+}
+async function start() {
+  try { await open(); } catch (e) { app.innerHTML = `<div class="empty"><p><b>Your saved history couldn't be opened</b></p><p class="s">It hasn't been deleted. Close the app fully and open it again. Private browsing can also cause this.</p></div><button class="cta" onclick="location.reload()">Try again</button>`; app.querySelector('button').onclick = () => location.reload(); return; }
+  try { await L.load(); } catch (e) { app.innerHTML = `<div class="empty"><p><b>The picks couldn't be opened</b></p><p class="s">Your history is safe. Connect to the internet once and try again.</p></div><button class="cta">Try again</button>`; app.querySelector('button').onclick = () => location.reload(); return; }
+  P.defaults(); if (IO.tidyPasted() && S.kv.settings.setup) replaceSeen(); if (S.kv.settings.setup) P.ensure(); S.kv.redo = false; await save(); render(true); quiet();
+}
+start();
+
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller; let once = false;
+  navigator.serviceWorker.register('sw.js').then(r => {
+    const ready = w => { if (navigator.serviceWorker.controller) { newWorker = w; if (!sheet.open && S.lib && S.kv.settings?.setup) render(); } };
+    if (r.waiting) ready(r.waiting);
+    r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') ready(w); }); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !once) { once = true; location.reload(); } });
+}
