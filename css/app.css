@@ -87,3 +87,14 @@ dialog::backdrop{background:rgba(0,0,0,.42)}
 @media(max-width:359px){main{padding-left:14px;padding-right:14px}.lk{padding-left:0}.thumb{width:60px;height:60px}.star{width:50px}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
 @media(prefers-contrast:more){:root{--s:var(--ink);--line:currentColor}}
+/* books */
+.pills{display:flex;gap:8px;overflow-x:auto;margin:14px -20px 0;padding:0 20px;scrollbar-width:none}.pills::-webkit-scrollbar{display:none}.pills .pill{flex:none}
+.cov{border-radius:6px;overflow:hidden;background:var(--fill);flex:none;display:block;box-shadow:0 1px 2px rgba(0,0,0,.22),0 6px 14px rgba(0,0,0,.14)}
+.now{background:var(--card);border-radius:22px;padding:16px;margin-top:16px}.now .top{gap:16px}.now .ttl{display:block}.now .cov{width:104px;height:156px}
+.bar{height:6px;border-radius:3px;background:var(--fill);margin:14px 0 8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ink);border-radius:3px}
+.two{display:flex;justify-content:space-between;gap:10px}.acts.b{gap:8px;flex-wrap:wrap}.acts.b .pill{flex:1 0 auto;padding:0 12px;font-size:.84rem}.acts.b .k{background:var(--btn);color:var(--btnt)}
+.bk{display:flex;gap:14px;align-items:flex-start;width:100%;text-align:left;padding:14px 14px 14px 0;border-bottom:1px solid var(--line)}.bk:last-child{border:0}.bk .cov{width:56px;height:84px}
+.cont{display:flex;gap:14px;align-items:center;width:100%;text-align:left;background:var(--card);border-radius:18px;padding:12px 14px;margin-top:14px}.cont .cov{width:42px;height:63px}.cont>span:nth-child(2){flex:1}.cont .s{display:block}.cont>.i{flex:none;color:var(--s)}
+.tag{display:block;font-size:.78rem;font-weight:600;color:var(--ok)}.hero{width:150px;height:225px;margin:4px auto 16px}
+.nt{display:block;width:100%;text-align:left}.nt .s{display:block;margin-bottom:4px}.nt .tx{white-space:pre-wrap}
+@media(max-width:359px){.pills{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}.now .cov{width:84px;height:126px}}
