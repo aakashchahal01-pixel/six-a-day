@@ -1,0 +1,71 @@
+// Screens that look back: diary filters, recaps, habits, taste, and the titles turned down.
+import { S } from './store.js';
+import * as P from './plan.js';
+import * as St from './stats.js';
+import * as C from './recap.js';
+import * as IO from './io.js';
+import { stars } from './review.js';
+import { GLOW } from './mark.js';
+export function lookback({ $, esc, ic, show, nav, act, save, toast, render, row, short, hm, art, KN }) {
+  const plural = (n, a) => `${n.toLocaleString('en-IN')} ${a}${n === 1 ? '' : 's'}`, KP = { film: 'Films', series: 'Series', episode: 'Episodes', video: 'Videos', article: 'Articles', album: 'Albums', podcast: 'Podcasts', book: 'Books' }, one = n => (Math.round(n * 10) / 10).toFixed(1);
+
+  // ---- diary ----
+  const blank = () => ({ sort: 'new', min: 0, show: 'all', dec: '' }); let f = blank();
+  const on = () => (f.sort !== 'new') + (f.min !== 0) + (f.show !== 'all') + (f.dec !== '');
+  const pass = l => (f.min === 0 || (f.min < 0 ? !l.rating : l.rating >= f.min)) && (f.show === 'all' || (f.show === 'review' ? l.review?.trim() : l.rewatch)) && (!f.dec || (l.y && Math.floor(l.y / 10) * 10 === +f.dec));
+  const entry = l => row(l, l.review?.trim() ? `<span class="say">${esc(l.review.trim())}</span>` : '');
+  function diary(ls) { // grouped by month, or by rating when that's the order
+    const by = f.sort === 'top' ? [...ls].sort((a, b) => (b.rating || 0) - (a.rating || 0)) : ls, name = l => f.sort === 'top' ? (l.rating ? `<span aria-label="${l.rating} out of 5">${stars(l.rating)}</span>` : 'Not rated') : l.date ? P.asDate(l.date).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) : 'Before your diary', n = {}; for (const l of by) n[name(l)] = (n[name(l)] || 0) + 1;
+    let last = '', out = ''; for (const l of by.slice(0, 200)) { const h = name(l); if (h !== last) { out += `${last ? '</div>' : ''}<h2${f.sort === 'top' ? ' class="gold"' : ''}>${h} <span class="s">${n[h]}</span></h2><div class="list">`; last = h; } out += entry(l); } return out + (last ? '</div>' : '');
+  }
+  const average = ls => { const r = ls.filter(l => l.rating); return r.length > 1 ? ` · average ${one(r.reduce((n, l) => n + l.rating, 0) / r.length)}` : ''; };
+  function filterSheet() {
+    const g = (id, lab, opts) => `<div class="f"><span class="lab" id="g-${id}">${lab}</span><div class="kinds" role="group" aria-labelledby="g-${id}">${opts.map(([v, t]) => `<button data-a="dia" data-k="${id}" data-id="${v}" aria-pressed="${String(f[id]) === String(v)}">${t}</button>`).join('')}</div></div>`, decs = [...new Set(P.logs().filter(l => l.y && l.y > 1000).map(l => Math.floor(l.y / 10) * 10))].sort((a, b) => b - a);
+    show(`${nav(on() ? '<button data-a="dia-clear">Clear</button>' : '', '<button data-a="close">Done</button>')}<div class="body"><h2 id="sh" class="ttl" style="margin:0">Filter your diary</h2>${g('sort', 'Order', [['new', 'Newest first'], ['top', 'Highest rated']])}${g('min', 'Your rating', [[0, 'Any'], [3, '3 and up'], [4, '4 and up'], [5, 'Only 5'], [-1, 'Not rated']])}${g('show', 'Show', [['all', 'Everything'], ['review', 'With my review'], ['again', 'Seen again']])}${decs.length > 1 ? g('dec', 'Made in', [['', 'Any time'], ...decs.map(d => [d, d + 's'])]) : ''}</div>`);
+  }
+  const downs = () => [...new Set(S.kv.no)].map(id => P.item(id)).filter(Boolean), off = () => S.kv.dropped.map(id => S.lib.series.find(s => s.id === id)).filter(Boolean);
+  const downRow = k => { const n = downs().filter(i => k === 'all' || i.k === k).length + (k === 'all' || k === 'series' ? off().length : 0); return n && k !== 'book' ? `<div class="menu"><button data-a="downs"><span>Turned down</span><span class="s">${n}</span></button></div>` : ''; };
+  const downSheet = () => show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">Turned down</h2><p class="s">Bring one back and it can be picked again.</p>${[...off().map(s => [s.id, { ...P.item(s.eps[0]), t: s.t }, 'Series']), ...downs().map(i => [i.id, i, KN[i.k]])].map(([id, i, n]) => `<div class="log"><span class="thumb art">${art(i)}</span><span class="grow"><span class="nm">${esc(i.t)}</span><span class="s">${n}</span></span><button class="pill" data-a="bring" data-id="${esc(id)}" aria-label="Bring back ${esc(i.t)}">Bring back</button></div>`).join('') || '<p style="margin-top:14px">Nothing here now.</p>'}</div>`);
+
+  // ---- recaps ----
+  let urls = [], turn = 0, pics = []; const drop = () => { turn++; urls.forEach(u => URL.revokeObjectURL(u)); urls = []; pics = []; };
+  const hold = b => { const u = URL.createObjectURL(b); urls.push(u); return u; };
+  const words = r => `<h2>In numbers</h2><div class="stats">${[[r.n, 'Finished'], [r.active, r.active === 1 ? 'Day' : 'Days'], r.rated.length && [one(r.avg), 'Average rating'], r.pages && [r.pages, r.pages === 1 ? 'Page read' : 'Pages read']].filter(Boolean).map(([v, t]) => `<div><b>${v.toLocaleString('en-IN')}</b><span class="s">${t}</span></div>`).join('')}</div><p class="s" style="margin-top:12px">${[...C.kindLine(r.kinds)].join(', ')}</p>`;
+  async function recap(kind, d) {
+    drop(); const me = turn, p = St.period(kind, d || P.today()), r = St.recap(p), year = kind === 'year', f0 = St.first() || P.today(), prev = p.from > f0, next = p.to < P.today(), some = r.n >= (year ? 5 : 1), now = p.to >= P.today(); (S.kv.recapSeen ??= {}); if (!now || year) { if (!(S.kv.recapSeen[kind] >= p.from) && !(year && P.today().slice(5) < '12-26' && now)) { S.kv.recapSeen[kind] = p.from; save(); } }
+    show(`${nav()}<div class="body"><h2 id="sh" class="ttl c" style="margin:0 0 12px">Recaps</h2><div class="split three" role="group" aria-label="How long">${[['week', 'Week'], ['month', 'Month'], ['year', 'Year']].map(([k, n]) => `<button data-a="recap" data-k="${k}" data-d="${p.to < P.today() ? p.to : P.today()}" aria-pressed="${k === kind}">${n}</button>`).join('')}</div><div class="step"><button class="ic back" data-a="recap" data-k="${kind}" data-d="${St.shift(p, -1).to}" aria-label="Earlier"${prev ? '' : ' disabled'}>${ic('go')}</button><b>${esc(p.name)}${now ? '<span class="s">So far</span>' : ''}</b><button class="ic" data-a="recap" data-k="${kind}" data-d="${St.shift(p, 1).from}" aria-label="Later"${next ? '' : ' disabled'}>${ic('go')}</button></div>
+${!some ? `<div class="empty">${ic('library')}<p><b>${r.n || !year ? (r.n ? 'Almost there' : 'Nothing finished here') : 'Your year starts small'}</b></p><p class="s">${year ? 'Your year in pictures appears once you\'ve finished five things.' : 'No guilt. Finish one thing and it shows up here.'}</p></div>` : `<div id="reel" class="reel${year ? ' tall' : ''}"${year ? ' tabindex="0" role="group" aria-label="Your year, page by page"' : ''}><div class="blank" role="status">Making your picture</div></div>${year ? '<p class="s c" id="pageno" style="margin-top:10px"></p>' : ''}<button class="cta" data-a="recap-share" disabled>Share ${year ? 'this page' : 'this picture'}</button><p class="s c" style="margin-top:8px">It shows titles and stars. Never your reviews or notes.</p>${words(r)}${year ? '' : `<h2>Everything you finished</h2><div class="list">${[...r.ls].reverse().map(l => row(l)).join('')}</div>`}`}</div>`, drop);
+    if (!some) return;
+    try { // pictures are ready before Share is tapped, because the share sheet must open at once
+      const list = year ? C.pages(r) : [{ id: kind, alt: C.cardAlt(r), paint: () => C.card(r) }]; for (const [n, x] of list.entries()) { const b = await x.paint(); if (me !== turn) return; pics.push({ b, name: `marque-${p.from}-${x.id}.png` }); const i = new Image(); i.src = hold(b); i.alt = x.alt; if (!n) $('#reel').innerHTML = ''; $('#reel').append(i); if (!n) { document.querySelector('[data-a=recap-share]').disabled = false; } if (year) count(list.length); }
+      if (year) $('#reel').addEventListener('scroll', () => count(list.length), { passive: true });
+    } catch (e) { console.error(e); if (me === turn && $('#reel')) $('#reel').innerHTML = '<div class="blank">The picture couldn\'t be made. Your numbers are below.</div>'; }
+  }
+  const page = () => { const r = $('#reel'), w = r?.firstElementChild?.offsetWidth || 1; return Math.min(pics.length - 1, Math.max(0, Math.round((r?.scrollLeft || 0) / (w + 12)))); }, count = all => { if ($('#pageno')) $('#pageno').textContent = `${page() + 1} of ${all}`; };
+  const hail = () => { const p = St.ready(); if (!p) return ''; const n = { week: 'Your week is ready', month: `Your ${P.asDate(p.from).toLocaleDateString('en-IN', { month: 'long' })} is ready`, year: `Your ${p.name} is ready` }[p.kind]; return `<div class="note"><div><b>${n}</b><p class="s">${plural(St.recap(p).n, 'thing')} finished. Worth a look.</p></div><button data-a="recap" data-k="${p.kind}" data-d="${p.from}">See it</button><button data-a="recap-later" data-k="${p.kind}" data-d="${p.from}" class="s">Later</button></div>`; };
+
+  // ---- Me ----
+  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  function mine() { // this week's strips, and the ways in
+    const p = St.period('week', P.today()), r = St.recap(p), hi = Math.max(...Object.values(r.perDay), 1);
+    return `<button class="wk" data-a="recap" data-k="week" data-d="${P.today()}"><span><b>This week</b><span class="s">${r.n ? plural(r.n, 'thing') + ' finished' : 'Nothing finished yet'}</span></span><span class="wkb" aria-hidden="true">${DAYS.map((x, i) => { const n = r.perDay[P.plus(p.from, i)] || 0; return `<span><i style="height:${n ? 24 + 76 * n / hi : 8}%;${n ? `background:${GLOW[i]}` : ''}"></i>${x[0]}</span>`; }).join('')}</span></button><div class="menu"><button data-a="recap" data-k="month" data-d="${P.today()}"><span>Recaps</span><span class="s">Week, month, year</span></button><button data-a="habits"><span>Habits</span><span class="s">Longest run ${plural(St.longest(), 'day')}</span></button><button data-a="taste-look"><span>Your taste</span><span class="s">${St.leanings().more.slice(0, 2).map(x => esc(St.tagName(x[0]))).join(', ') || 'Rate a few things'}</span></button></div>`;
+  }
+  const bar = (name, v, note) => `<div class="meter"><span>${name}</span><span class="s">${note}</span><div class="bar"><i style="width:${Math.max(3, Math.round(v * 100))}%"></i></div></div>`;
+  function habits() {
+    const h = St.habits(), hi = Math.max(...h.grid.map(x => x.n), 1), best = h.wd.indexOf(Math.max(...h.wd)), top = [...h.kinds].filter(x => x.of >= 5).sort((a, b) => b.did / b.of - a.did / a.of), low = top.at(-1), lv = n => n < 0 ? 'x' : n ? Math.min(4, Math.ceil(n / hi * 4)) : 0, active = h.grid.filter(x => x.n > 0).length;
+    show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0">Habits</h2><div class="stats">${[[P.streak(), 'Day streak'], [St.longest(), 'Longest run'], [active, 'Days in 16 weeks']].map(([v, t]) => `<div><b>${v}</b><span class="s">${t}</span></div>`).join('')}</div>
+<h2>The last 16 weeks</h2><div class="box"><div class="heat" role="img" aria-label="You finished or read something on ${plural(active, 'day')} in the last 16 weeks">${h.grid.map(x => `<i class="h${lv(x.n)}"></i>`).join('')}</div><p class="s two" style="margin-top:10px"><span>${short(h.grid[0].d).replace(/^\w+, /, '')}</span><span>This week</span></p></div>
+${h.sure ? `<p>${DAYS[best]}s are your strongest day.</p>` : '<p class="s">After two weeks of entries, I can tell you which days suit you best.</p>'}
+${h.kinds.length ? `<h2>What you get to</h2><p class="s">From the last four weeks, leaving out busy days and pauses.</p><div class="box">${h.kinds.map(x => bar(KP[x.k], x.did / x.of, `${x.did} of ${x.of}`)).join('')}</div>${low && low.of >= 10 && low.did / low.of < .15 && S.kv.settings.kinds.length > 1 && S.kv.settings.kinds.includes(low.k) ? `<p class="s">You rarely get to ${KP[low.k].toLowerCase()}. You can leave them out of your days.</p><button class="cta alt" data-a="kinds">Choose what to plan</button>` : ''}` : ''}</div>`);
+  }
+  function tasteSheet() {
+    const t = St.leanings(), hi = t.more[0]?.[1] || 1; show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">Your taste</h2><p class="s">${t.rated ? `From your first answers and ${plural(t.rated, 'rating')}.` : 'From your first answers. Ratings make it sharper.'} This is what guides your picks. Books you own never count.</p>
+${t.more.length ? `<h2>You lean towards</h2><div class="box">${t.more.map(([k, v]) => bar(esc(St.tagName(k)), v / hi, '')).join('')}</div>` : `<div class="empty">${ic('me')}<p><b>I don't know you yet</b></p><p class="s">Mark a few well-known titles, or rate what you finish.</p></div>`}${t.less.length ? `<h2>Less of</h2><p>${t.less.map(x => esc(St.tagName(x[0]))).join(', ')}</p>` : ''}
+${t.rated > 1 ? `<h2>How you rate</h2><div class="box">${t.kinds.map(x => bar(KP[x.k], x.avg / 5, `${one(x.avg)} from ${x.n}`)).join('')}</div>` : ''}${t.makers.length ? `<h2>People you keep rating highly</h2><div class="menu">${t.makers.map(x => `<div><span>${esc(x.k)}</span><span class="s">${one(x.avg)} from ${x.n}</span></div>`).join('')}</div>` : ''}${t.decades.length > 1 ? `<h2>Films and albums by decade</h2><div class="box">${t.decades.map(x => bar(x.k, x.avg / 5, `${one(x.avg)} from ${x.n}`)).join('')}</div>` : ''}<button class="cta alt" data-a="setup-from">Change my first answers</button></div>`);
+  }
+  return { diary, pass, average, on, downRow, mine, hail, A: {
+    'dia-open': filterSheet, dia: e => { f[e.k] = e.k === 'min' ? +e.id : e.id; const y = document.querySelector('dialog .body').scrollTop; filterSheet(); document.querySelector('dialog .body').scrollTop = y; document.querySelector(`[data-a=dia][data-k="${e.k}"][data-id="${e.id}"]`)?.focus(); render(); }, 'dia-clear': () => { f = blank(); filterSheet(); render(); },
+    downs: downSheet, bring: e => { act(() => { S.kv.no = S.kv.no.filter(x => x !== e.id); S.kv.dropped = S.kv.dropped.filter(x => x !== e.id); P.relay(); }, 'It can be picked again'); downSheet(); },
+    recap: e => recap(e.k, e.d), 'recap-later': e => { (S.kv.recapSeen ??= {})[e.k] = e.d; save(); render(); }, 'recap-share': async () => { const x = pics[page()]; if (!x) return; try { await IO.give(x.name, x.b, 'image/png'); } catch { toast('Couldn\'t share the picture.'); } }, habits, 'taste-look': tasteSheet
+  } };
+}

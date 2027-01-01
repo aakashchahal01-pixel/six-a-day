@@ -8,6 +8,7 @@ import * as T from './topup.js';
 import { art } from './art.js';
 import * as R from './review.js';
 import { mark, EMBER } from './mark.js';
+import { lookback } from './lookback.js';
 const LOGO = { gap: 1.2, dip: 36, h: 80 };
 
 const $ = s => document.querySelector(s), app = $('#app'), tabs = $('#tabs'), sheet = $('#sheet'), toastEl = $('#toast');
@@ -68,13 +69,14 @@ function todayView() {
   return `<div class="head"><div><p class="s">${long(d)}</p><h1>Today</h1></div><button class="pill" data-a="busy" data-d="${d}" aria-pressed="${day.mode === 'busy'}">Busy day</button></div>${progress(d, ps, n, time)}${BK.card(d, eye)}${notes}${must ? mustCard(d, must) : ''}${others.length ? `<h2>${day.mode === 'busy' ? 'Also finished' : 'When you have time'}</h2><ul class="list">${others.map(p => row(d, p)).join('')}</ul>` : day.mode === 'busy' ? '<p class="s c" style="margin-top:18px">That\'s all for a busy day. The rest is off your list.</p>' : ''}${extra(d, ps)}`;
 }
 const loggedOn = (d, ps = []) => P.logs().filter(l => l.date === d && l.status === 'done' && !ps.some(p => p.id === l.lib)).sort((a, b) => a.created < b.created ? -1 : 1);
-const extra = (d, ps) => { const e = loggedOn(d, ps); return e.length ? `<h2>Also logged today</h2><div class="list">${e.map(logRow).join('')}</div>` : ''; };
-const doneList = d => { const e = loggedOn(d); return e.length ? `<h2>Finished today</h2><div class="list">${e.map(logRow).join('')}</div>` : ''; };
+const extra = (d, ps) => { const e = loggedOn(d, ps); return e.length ? `<h2>Also logged today</h2><div class="list">${e.map(l => logRow(l)).join('')}</div>` : ''; };
+const doneList = d => { const e = loggedOn(d); return e.length ? `<h2>Finished today</h2><div class="list">${e.map(l => logRow(l)).join('')}</div>` : ''; };
 function noteCards(d) {
   if (newWorker) return `<div class="note"><div><b>An app update is ready</b><p class="s">Your history stays as it is.</p></div><button data-a="reload">Update</button></div>`;
   const last = S.kv.lastBackup || S.kv.firstUse, age = last ? (Date.now() - new Date(last)) / 864e5 : 0, n = P.logs().length;
   if (n && age >= 7 && S.kv.backupLater !== d) return `<div class="note"><div><b>Time for a backup</b><p class="s">${S.kv.lastBackup ? 'Your last one was ' + Math.floor(age) + ' days ago.' : 'You haven\'t made one yet.'}</p></div><button data-a="backup">Back up</button><button data-a="backup-later" class="s">Later</button></div>`;
   const h = L.health(); if (h.state === 'stopped' && !(S.kv.stopLater > d)) return `<div class="note"><div><b>New picks have stopped arriving</b><p class="s">The last update was ${short(P.iso(new Date(h.ran)))}. Your current picks still work.</p></div><button data-a="top">Top up</button><button data-a="stop-later" class="s">Later</button></div>`;
+  const hail = LB.hail(); if (hail) return hail;
   const few = P.left('film').length; if (few < 14 && S.kv.settings.kinds.includes('film') && !(S.kv.fewLater > d)) return `<div class="note"><div><b>${few ? `Only ${few} films left` : 'No films left'}</b><p class="s">A monthly top-up adds more, chosen for you.</p></div><button data-a="top">Top up</button><button data-a="few-later" class="s">Later</button></div>`;
   const p = P.pace(d);
   if (p) return p.lighter ? `<div class="note"><div><b>Would a lighter plan help?</b><p class="s">You finish about ${p.per} of ${p.of} a day. I could plan just ${p.keep.map(k => KN[k].toLowerCase()).join(', ')}.</p></div><button data-a="pace" data-k="${p.keep.join()}">Yes</button><button data-a="pace" class="s">No</button></div>` : `<div class="note"><div><b>Two weeks in, and the pace suits you</b><p class="s">You finish about ${p.per} of ${p.of} a day. I'll leave it alone.</p></div><button data-a="pace">OK</button></div>`;
@@ -131,26 +133,27 @@ function replaceSeen() { // a title seen earlier must not stay in the plan. Thin
   for (const d of P.dates()) if (d >= P.today()) for (const p of [...S.days[d].picks]) { const i = P.item(p.id), l = P.logFor(p.id), before = l && (l.status === 'seen' || l.src || (l.date && l.date < P.iso(new Date(l.created)))); if (i && (!l || before) && p.k !== 'episode' && P.isSeen(i)) { const n = P.candidates(p.k, d, i.min)[0]; if (n) p.id = n.id; else S.days[d].picks = S.days[d].picks.filter(x => x !== p); } }
 }
 
-// ---- Library (simple for now) ----
+// ---- Library ----
 const face = l => l.k === 'book' && S.books[l.book]?.img ? { ...l, img: S.books[l.book].img } : l; // a photo of their own copy
 const BEFORE = { book: 'Read before', article: 'Read before', album: 'Heard before', podcast: 'Heard before' };
-const logRow = l => `<button class="log" data-a="log" data-id="${l.id}"><span class="thumb art">${art(face(l))}</span><span><span class="nm">${esc(l.t)}</span><span class="s">${KN[l.k]}${l.k === 'episode' && l.by ? ' · ' + esc(l.by.split(',')[0]) : ''}${l.date ? ' · ' + short(l.date) : ' · ' + (BEFORE[l.k] || 'Seen before')}${l.rating ? ' · <span aria-label="' + l.rating + ' out of 5">' + R.stars(l.rating) + '</span>' : ''}</span></span></button>`;
+const logRow = (l, more = '') => `<button class="log" data-a="log" data-id="${l.id}"><span class="thumb art">${art(face(l))}</span><span><span class="nm">${esc(l.t)}</span><span class="s">${KN[l.k]}${l.k === 'episode' && l.by ? ' · ' + esc(l.by.split(',')[0]) : ''}${l.date ? ' · ' + short(l.date) : ' · ' + (BEFORE[l.k] || 'Seen before')}${l.rating ? ' · <span aria-label="' + l.rating + ' out of 5">' + R.stars(l.rating) + '</span>' : ''}</span>${more}</span></button>`;
 const LIB = [['all', 'All'], ['film', 'Movies'], ['series', 'Series'], ['podcast', 'Podcasts'], ['album', 'Music'], ['book', 'Books'], ['video', 'Videos'], ['article', 'Articles']];
 const inKind = k => libKind === 'all' || k === libKind || (libKind === 'series' && k === 'episode');
-const found = () => P.logs().filter(l => inKind(l.k) && (!filter || P.norm(l.t + l.by + (l.review || '') + (l.from || '') + (S.books[l.book] ? S.books[l.book].notes.map(n => n.t).join(' ') + S.books[l.book].mem.join(' ') + (S.books[l.book].aka || []).join(' ') : '')).includes(P.norm(filter)))).sort((a, b) => ((b.date || '') + b.created) < ((a.date || '') + a.created) ? -1 : 1);
+const found = () => P.logs().filter(l => inKind(l.k) && LB.pass(l) && (!filter || P.norm(l.t + l.by + (l.review || '') + (l.from || '') + (S.books[l.book] ? S.books[l.book].notes.map(n => n.t).join(' ') + S.books[l.book].mem.join(' ') + (S.books[l.book].aka || []).join(' ') : '')).includes(P.norm(filter)))).sort((a, b) => ((b.date || '') + b.created) < ((a.date || '') + a.created) ? -1 : 1);
 const nothing = (b, s) => `<div class="empty">${ic('library')}<p><b>${b}</b></p><p class="s">${s}</p></div>`;
 const count = (n, w) => `<p class="s" role="status" style="margin:0 0 10px">${n.toLocaleString('en-IN')} ${w}</p>`;
 function results() {
-  if (libLeft) return leftList(); const f = found(), b = filter && inKind('book') ? BK.hits(filter) : [], gone = !filter && libKind === 'book' ? Bk.all().filter(x => x.st === 'dropped' && !P.logs().some(l => l.book === x.id)) : [], group = (h, xs) => xs.length ? `<h2>${h}</h2><div class="list">${xs.map(x => BK.row(x, x.lang ? `<span class="s" style="display:block">${esc(x.lang)}</span>` : '')).join('')}</div>` : '';
-  if (!f.length && !b.length && !gone.length) return filter ? nothing('Nothing matches', 'Try part of a title or a name.') : P.logs().length ? nothing('Nothing finished here yet', 'Tap Not yet to see what\'s waiting.') : nothing('Your history starts with one tick', 'Finish something on Today, or add what you\'ve seen before.');
-  return group('In your books', b) + (f.length ? `${b.length ? '<h2>In your history</h2>' : ''}${count(f.length, 'finished')}<div class="list">${f.slice(0, 200).map(logRow).join('')}</div>${f.length > 200 ? `<p class="s c" style="margin-top:12px">Showing the latest 200 of ${f.length}. Search to find the rest.</p>` : ''}` : '') + group('Dropped', gone);
+  if (libLeft) return leftList(); const f = found(), b = filter && inKind('book') ? BK.hits(filter) : [], gone = !filter && !LB.on() && libKind === 'book' ? Bk.all().filter(x => x.st === 'dropped' && !P.logs().some(l => l.book === x.id)) : [], group = (h, xs) => xs.length ? `<h2>${h}</h2><div class="list">${xs.map(x => BK.row(x, x.lang ? `<span class="s" style="display:block">${esc(x.lang)}</span>` : '')).join('')}</div>` : '';
+  if (!f.length && !b.length && !gone.length) return LB.on() && !filter ? nothing('Nothing fits that filter', 'Try a wider one.') : filter ? nothing('Nothing matches', 'Try part of a title or a name.') : P.logs().length ? nothing('Nothing finished here yet', 'Tap Not yet to see what\'s waiting.') : nothing('Your history starts with one tick', 'Finish something on Today, or add what you\'ve seen before.');
+  return group('In your books', b) + (f.length ? `${b.length ? '<h2>In your history</h2>' : ''}${count(f.length, 'finished' + LB.average(f))}${LB.diary(f)}${f.length > 200 ? `<p class="s c" style="margin-top:12px">Showing the latest 200 of ${f.length}. Search to find the rest.</p>` : ''}` : '') + group('Dropped', gone);
 }
 const match = s => !filter || P.norm(s).includes(P.norm(filter));
 function waiting(k) { // what's left in one category, as rows
   if (k === 'book') return Bk.all().filter(b => Bk.mine(b) && (b.st === 'unread' || b.st === 'reading') && match(b.t + b.by + (b.aka || []).join(' '))).sort((a, b) => (b.st === 'reading') - (a.st === 'reading') || (P.norm(a.t) < P.norm(b.t) ? -1 : 1)).map(b => () => BK.row(b, `<span class="s" style="display:block">${[b.st === 'reading' ? `Reading, page ${b.page}` : b.p ? b.p + ' pages' : '', esc(b.lang || '')].filter(Boolean).join(' · ')}</span>`));
   return P.left(k).filter(i => match(i.t + (i.by || ''))).map(i => () => { const x = i.eps ? P.item(i.eps.find(y => !P.logFor(y))) : i, d = P.dayOf(x?.id); return `<button class="log" data-a="lib-item" data-id="${esc(x?.id)}"><span class="thumb art">${art(x || i)}</span><span><span class="nm">${esc(i.t)}</span><span class="s">${[i.eps ? `${i.eps.filter(y => P.logFor(y)).length} of ${i.eps.length} episodes` : i.min ? hm(i.min) : '', esc(i.at || ''), d && (d === P.today() ? 'Today' : short(d))].filter(Boolean).join(' · ')}</span></span></button>`; });
 }
-function leftList() {
+const leftList = () => waitingList() + (filter ? '' : LB.downRow(libKind));
+function waitingList() {
   if (libKind !== 'all') { const r = waiting(libKind); return r.length ? `${count(r.length, 'not finished yet')}<div class="list">${r.slice(0, 200).map(x => x()).join('')}</div>` : filter ? nothing('Nothing matches', 'Try part of a title or a name.') : nothing('Nothing left here', libKind === 'book' ? 'No unread books on your shelf.' : 'You\'ve been through everything in this category.'); }
   const all = LIB.slice(1).map(([k, n]) => [k, n, waiting(k)]).filter(x => x[2].length), just = filter ? [] : justIn();
   return (just.length ? `<h2>Just added</h2><div class="list">${just.slice(0, 5).map(newRow).join('')}</div>` : '') + all.map(([k, n, r]) => `<h2>${n} <span class="s">${r.length}</span></h2><div class="list">${r.slice(0, 3).map(x => x()).join('')}</div>${r.length > 3 ? `<button class="cta alt" data-a="lib-kind" data-k="${k}">See all ${r.length}</button>` : ''}`).join('') || nothing('Nothing matches', 'Try part of a title or a name.');
@@ -158,7 +161,7 @@ function leftList() {
 const justIn = () => [...Object.values(S.recs).filter(r => r.top && r.on >= P.plus(P.today(), -14)), ...L.arrivals(P.plus(P.today(), -14))].filter(i => !P.isSeen(i) && !S.kv.no.includes(i.id)).filter((i, n, a) => a.filter((x, m) => m < n && x.k === i.k).length < 2); // at most two of a kind, so one source can't fill it
 const newRow = i => `<button class="log" data-a="lib-item" data-id="${esc(i.id)}"><span class="thumb art">${art(i)}</span><span><span class="nm">${esc(i.t)}</span><span class="s">${KN[i.k]} · ${hm(i.min)} · ${esc(i.by)}</span></span></button>`;
 function libraryView() {
-  return `<h1>Library</h1><div class="pills" role="group" aria-label="Category">${LIB.map(([k, n]) => `<button class="pill" data-a="lib-kind" data-k="${k}" aria-pressed="${k === libKind}">${n}</button>`).join('')}</div><div class="split" role="group" aria-label="Finished or not"><button data-a="lib-left" aria-pressed="${!libLeft}">Finished</button><button data-a="lib-left" data-k="1" aria-pressed="${libLeft}">Not yet</button></div><div class="f"><label class="vh" for="find">Search your library</label><input id="find" type="search" value="${esc(filter)}" placeholder="Search titles and notes"></div><div id="res">${results()}</div>`;
+  return `<h1>Library</h1><div class="pills" role="group" aria-label="Category">${LIB.map(([k, n]) => `<button class="pill" data-a="lib-kind" data-k="${k}" aria-pressed="${k === libKind}">${n}</button>`).join('')}</div><div class="split" role="group" aria-label="Finished or not"><button data-a="lib-left" aria-pressed="${!libLeft}">Finished</button><button data-a="lib-left" data-k="1" aria-pressed="${libLeft}">Not yet</button></div><div class="f seek"><label class="vh" for="find">Search your library</label><input id="find" type="search" value="${esc(filter)}" placeholder="Search titles and notes">${libLeft ? '' : `<button class="pill" data-a="dia-open" aria-pressed="${LB.on() > 0}">Filter${LB.on() ? ' · ' + LB.on() : ''}</button>`}</div><div id="res">${results()}</div>`;
 }
 function peek(id) { // something from the library that isn't on a day yet
   const i = P.item(id); if (!i) return close(); const d = P.dayOf(id); if (d) return about(d, S.days[d].picks.find(p => p.id === id).k);
@@ -169,6 +172,7 @@ function peek(id) { // something from the library that isn't on a day yet
 function meView() {
   const n = P.logs().filter(l => l.status === 'done').length, st = P.streak(), pg = Bk.pagesRead(), s = S.kv.settings, i = S.libInfo, hl = L.health();
   return `<h1>Me</h1><div class="stats">${[[n, 'Finished'], [st, 'Day streak'], [pg, pg === 1 ? 'Page read' : 'Pages read']].map(([v, t]) => `<div><b>${v.toLocaleString('en-IN')}</b><span class="s">${t}</span></div>`).join('')}</div>
+${LB.mine()}
 <h2>Keep it safe</h2><p class="s">Your history is only on this device. Deleting the app icon can erase it, so save a backup each week.</p><div class="menu"><button data-a="backup"><span>Back up now</span><span class="s">${S.kv.lastBackup ? short(P.iso(new Date(S.kv.lastBackup))) : 'Never'}</span></button><button data-a="restore">Restore a backup</button><button data-a="snaps">Undo a restore</button><button data-a="sheet-out">Export a spreadsheet</button></div>
 <h2>Letterboxd</h2><div class="menu"><button data-a="lb-in">Import your export file</button><button data-a="lb-out">Export films for Letterboxd</button></div>
 <h2>Your picks</h2><div class="menu"><button data-a="setup">Taste and services</button><button data-a="paste">Paste titles you've seen</button><button data-a="top"><span>Monthly top-up</span><span class="s">${S.kv.topup ? short(S.kv.topup) : 'Not yet'}</span></button><button data-a="kinds"><span>What to plan each day</span><span class="s">${s.kinds.length} of 6</span></button>${S.kv.pause ? '<button data-a="resume">Resume my plan</button>' : '<button data-a="pause">Pause for a while</button>'}</div>
@@ -260,7 +264,7 @@ const A = {
   tab: e => { tab = e.k; close(); hush(); render(true); },
   toast: () => { const f = undoState; undoState = null; toastEl.hidePopover(); f?.(); },
   close, next: () => { step++; render(true); }, back: () => { step--; if (step < 1 && S.kv.settings.setup) { step = 0; tab = 'me'; S.kv.redo = false; } render(true); },
-  setup: () => { step = 1; S.kv.redo = true; render(true); },
+  'setup-from': () => { close(); A.setup(); }, setup: () => { step = 1; S.kv.redo = true; render(true); },
   taste: e => { if (e.k) S.kv.taste[e.id] = e.k; else delete S.kv.taste[e.id]; e.el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', b === e.el)); save(); },
   'finish-setup': async () => { S.kv.settings.setup = true; S.kv.redo = false; S.kv.firstUse ??= new Date().toISOString(); refit(); tab = 'today'; step = 0; navigator.storage?.persist?.().catch(() => {}); await save(); render(true); },
   about: e => about(e.d, e.k), log: e => logSheet(e.id), finish: e => finish(e.id), write: e => write(e.id), after: e => after(e.id),
@@ -291,7 +295,8 @@ const A = {
   backup: async () => { const at = new Date().toISOString(); if (await IO.give(`marque-backup-${P.today()}.json`, IO.backup(), 'application/json')) { S.kv.lastBackup = at; await save('Backup made. Keep it in Files or iCloud Drive.'); render(); } },
   'backup-later': () => { S.kv.backupLater = P.today(); save(); render(); },
   restore: () => pickBackup(), 'backup-in': () => pickBackup(),
-  'restore-go': async e => { const b = pending; pending = null; try { await IO.restore(b, e.k); step = 0; tab = 'today'; close(); render(true); toast(e.k === 'replace' ? 'Backup restored' : 'Backup added to your history'); } catch (x) { ask('Nothing was changed', x.message || 'The backup couldn\'t be restored.', '<button class="cta" data-a="close">OK</button>'); } },
+  'restore-go': async e => { const b = pending; pending = null; if (!b) return; sheet.querySelectorAll('[data-a=restore-go]').forEach(x => { x.disabled = true; if (x.dataset.k === e.k) x.textContent = 'Restoring'; }); // a year of entries takes a few seconds
+    try { await IO.restore(b, e.k); step = 0; tab = 'today'; close(); render(true); toast(e.k === 'replace' ? 'Backup restored' : 'Backup added to your history'); } catch (x) { ask('Nothing was changed', x.message || 'The backup couldn\'t be restored.', '<button class="cta" data-a="close">OK</button>'); } },
   snaps: async () => { const l = (await file.get('snapshots')) || []; ask('Undo a restore', l.length ? 'I keep a copy of your history from just before each restore.' : 'There\'s nothing to undo. A safety copy appears here after you restore a backup.', l.length ? `<div class="menu">${l.map((x, n) => `<button data-a="snap-go" data-k="${n}"><span>${new Date(x.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span><span class="s">${Object.keys(x.data.log).length} entries</span></button>`).join('')}</div>` : ''); },
   'snap-go': async e => { const l = await file.get('snapshots'), d = l[+e.k].data; await snapshot('Before going back'); put(d); P.ensure(); await save(); close(); render(true); toast('Your earlier history is back'); },
   'sheet-out': () => IO.give(`marque-${P.today()}.csv`, IO.sheet(), 'text/csv'),
@@ -317,6 +322,7 @@ const A = {
 };
 const BK = books({ $, esc, ic, show, nav, act, save, toast, render, close, chooseFile, short, hm, sheet, stars: R.stars, finishSheet: finish, onBooks: () => tab === 'books', go: (t, quietly) => { tab = t; if (!quietly) hush(); render(true); } });
 Object.assign(A, BK.A);
+const LB = lookback({ $, esc, ic, show, nav, act, save, toast, render, row: logRow, short, hm, art, KN }); Object.assign(A, LB.A);
 const pickBackup = () => chooseFile('.json,application/json', async f => { const b = IO.readBackup(await f.text()); pending = b; const n = Object.keys(b.log).length, mine = P.logs().length; ask('Restore this backup?', `Made on ${new Date(b.exported).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}, with ${n} ${n === 1 ? 'entry' : 'entries'}. ${mine ? `You have ${mine} here now. I'll keep a safety copy first.` : ''}`, `${mine ? '<button class="cta" data-a="restore-go" data-k="merge">Add to what I have</button><button class="cta alt" data-a="restore-go" data-k="replace">Replace everything here</button>' : '<button class="cta" data-a="restore-go" data-k="replace">Restore it</button>'}`); });
 function refit() { // after taste or services change: future picks they have seen, or can't get, are replaced
   if (!Object.keys(S.days).length) { P.ensure(); return; }
@@ -347,7 +353,7 @@ document.addEventListener('toggle', e => { const d = e.target.dataset?.day; if (
 
 // ---- drawing the screen ----
 function render(top) {
-  const setup = !S.kv.settings?.setup || S.kv.redo, y = scrollY;
+  const setup = !S.kv.settings?.setup || !!S.kv.redo, y = scrollY;
   tabs.hidden = setup; document.body.classList.toggle('hello', setup && step === 0);
   app.innerHTML = setup ? setupView() : { today: todayView, week: weekView, books: BK.view, add: addView, library: libraryView, me: meView }[tab](); const ps = app.querySelector('.pills'), on = ps?.querySelector('[aria-pressed=true]'); if (on) ps.scrollLeft = on.offsetLeft - ps.offsetLeft - (ps.clientWidth - on.offsetWidth) / 2;
   if (!setup) tabs.innerHTML = [['today', 'Today'], ['week', 'Week'], ['books', 'Books'], ['add', 'Add'], ['library', 'Library'], ['me', 'Me']].map(([k, n]) => `<button data-a="tab" data-k="${k}"${tab === k ? ' aria-current="page"' : ''}>${ic(k)}<span>${n}</span></button>`).join('');

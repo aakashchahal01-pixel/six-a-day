@@ -9,7 +9,8 @@ export const today = () => iso(new Date());
 export const asDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
 export const plus = (s, n) => { const d = asDate(s); d.setDate(d.getDate() + n); return iso(d); };
 const weekend = s => [0, 6].includes(asDate(s).getDay());
-export const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, 'and').replace(/^(the|a|an) /, '').replace(/[^\p{L}\p{N}]+/gu, '');
+const normed = new Map(), plain = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, 'and').replace(/^(the|a|an) /, '').replace(/[^\p{L}\p{N}]+/gu, '');
+export const norm = s => { let n = normed.get(s); if (n === undefined) { if (normed.size > 9000) normed.clear(); normed.set(s, n = plain(s)); } return n; };
 
 export const item = id => S.lib.items[id] || S.recs[id];
 const kv = () => S.kv;
@@ -21,9 +22,12 @@ export function defaults() {
 
 // ---- what has been seen ----
 export const logs = () => Object.values(S.log);
-export const logFor = id => id && logs().find(l => l.lib === id);
+let held = null; // while planning, the history is read once instead of once for every title. Nothing inside may add or remove an entry
+const hold = f => { if (held) return f(); const m = new Map(); for (const l of logs()) if (l.lib && !m.has(l.lib)) m.set(l.lib, l); const idx = seen(); held = { m, idx }; try { return f(); } finally { held = null; } };
+export const logFor = id => id && (held ? held.m.get(id) : logs().find(l => l.lib === id));
 let seenKey = '', seenIdx;
 function seen() { // title index, rebuilt when anything relevant changes
+  if (held) return held.idx;
   const key = logs().map(l => l.id + l.t + l.k + l.y).join('|') + JSON.stringify(kv().taste);
   if (key === seenKey) return seenIdx;
   const m = new Map(), add = (k, t, y) => { const n = k + norm(t); if (norm(t)) m.set(n, [...(m.get(n) || []), y || 0]); };
@@ -59,7 +63,8 @@ export const dates = () => Object.keys(S.days).sort();
 const planned = (from) => { const s = new Set(); for (const [d, x] of Object.entries(S.days)) if (!from || d >= from) x.picks.forEach(p => s.add(p.id)); (kv().pause?.queue || []).forEach(q => q.picks.forEach(p => s.add(p.id))); return s; };
 const reserved = () => new Set(S.lib.weeks.slice(kv().cursor).flatMap(w => w.days.flat()));
 
-export function candidates(k, date, len, near = []) {
+export const candidates = (...a) => hold(() => rank(...a));
+function rank(k, date, len, near = [], lean = null) {
   // an unfinished title can only come back after three weeks, and only once fresh spares have run out
   const now = today(), busy = planned(plus(now, -21)), old = planned(), res = reserved(), w = taste(), out = [];
   const nearTags = new Set(near.flatMap(i => i?.tags || []));
@@ -68,7 +73,7 @@ export function candidates(k, date, len, near = []) {
     let s = (i.tags || []).reduce((a, t) => a + Math.max(-2, Math.min(2, w[t] || 0)), 0) / Math.max(1, i.tags?.length || 1);
     s -= Math.abs((i.min || len || 0) - (len || i.min || 0)) / (k === 'film' ? 45 : 25);
     s -= (kv().skips[i.id] || 0) * 3; if (res.has(i.id)) s -= 50; if (old.has(i.id)) s -= 30;
-    s -= (i.tags || []).filter(t => nearTags.has(t)).length * 0.15; if (i.top) s += 1; // chosen for them with Claude
+    s -= (i.tags || []).filter(t => nearTags.has(t)).length * 0.15; if (i.top) s += 1; /* chosen for them with Claude */ if (lean?.(i)) s += 4; // it belongs to the week's theme
     out.push([s, i]);
   }
   return out.sort((a, b) => b[0] - a[0] || (a[1].id < b[1].id ? -1 : 1)).map(x => x[1]);
@@ -80,12 +85,14 @@ function* episodes() {
     for (const id of s.eps) if (!logFor(id)) yield id;
   }
 }
-export function left(k) { // everything of one kind that hasn't been finished, seen or turned down
+export const left = k => hold(() => leftOf(k));
+function leftOf(k) { // everything of one kind that hasn't been finished, seen or turned down
   if (k === 'series') return S.lib.series.filter(s => !kv().dropped.includes(s.id) && !kv().taste[s.t + '|series'] && !seen().has('series' + norm(s.t)) && kv().settings.services.includes(s.at) && s.eps.some(id => !logFor(id)));
   return [...Object.values(S.recs), ...Object.values(S.lib.items)].filter(i => i.k === k && !kv().no.includes(i.id) && !isSeen(i) && hasService(i)).filter((i, n, a) => a.findIndex(x => norm(x.t) === norm(i.t) && x.y === i.y) === n);
 }
 export const dayOf = (id, now = today()) => dates().find(d => d >= now && S.days[d].mode !== 'paused' && S.days[d].picks.some(p => p.id === id)); // the day it's on, if any
-export function relay(now = today()) { // always the next unfinished episode, in order
+export const relay = (now = today()) => hold(() => lay(now));
+function lay(now) { // always the next unfinished episode, in order
   if (kv().pause) return;
   const g = episodes(), used = new Set();
   const next = () => { for (let r = g.next(); !r.done; r = g.next()) if (!used.has(r.value)) return r.value; };
@@ -99,7 +106,17 @@ export function relay(now = today()) { // always the next unfinished episode, in
   }
 }
 
-function block(start) { // one themed week: longest films on the weekend, the rest in order
+// Themes for the weeks after the prepared ones. A theme only runs when enough unseen titles really fit it.
+const THEMES = [['Crime and its clean-up', 'Plans, slips and the people who come to ask questions.', 'crime,thriller,mystery'], ['Laugh first', 'Comedies, and a few things funnier than they meant to be.', 'comedy,satire'], ['It really happened', 'True stories and the people who were there.', 'doc,story,history'], ['Close to home', 'Indian stories, voices and music.', 'india,dhh,qawwali'], ['Love, mostly', 'People getting close, and getting it wrong.', 'romance,soul'], ['Far from home', 'Other countries, other rules.', 'world,global,afrobeat,latin,japan'], ['Lights on, please', 'Dread, nerves and minds that play tricks.', 'horror,mind,psych'], ['Tomorrow, probably', 'Machines, space and what we do with them.', 'scifi,tech,space,electronic'], ['Money talks', 'Deals, power and what they cost.', 'money,business,politics'], ['Turn it up', 'Music, and the people who make it.', 'music,hiphop,rock,jazz,soundtrack'], ['Older and still better', 'Things that outlived their critics.', 'classic,classical'], ['Made by hand', 'Animation, design and people with patience.', 'anim,design,creative'], ['Under the surface', 'Family, memory and why people do what they do.', 'drama,psych']];
+const tagged = s => { const t = new Set(s.split(',')); return i => (i.tags || []).some(x => t.has(x)); };
+export const nextTheme = (date = today()) => hold(() => themeFor(date));
+function themeFor(date) { // { t, s, fits } or null
+  const used = (kv().themes || []).slice(-6), pool = {}; for (const k of KINDS) if (k !== 'episode') pool[k] = candidates(k, date).filter(i => !planned().has(i.id)); const w = taste(), films = pool.film, groups = (f, least, make) => Object.entries(films.reduce((o, i) => { const x = f(i); if (x) o[x] = (o[x] || 0) + 1; return o; }, {})).filter(x => x[1] >= least).map(([x]) => ({ ...make(x), fits: i => i.k === 'film' && f(i) === x, few: 1 }));
+  const all = [...THEMES.map(([t, s, tags]) => ({ t, s, fits: tagged(tags), like: tags.split(',').reduce((n, x) => n + Math.max(-2, Math.min(2, w[x] || 0)), 0) })), ...groups(i => i.by, 3, x => ({ t: 'A week with ' + x, s: 'One director, a few films, and what keeps coming back.', like: 3 })), ...groups(i => /^English|^Silent|^Hindi/.test(i.lang || '') ? '' : (i.lang || '').split(',')[0], 4, x => ({ t: 'Cinema in ' + x, s: 'One language, several ways of seeing.', like: 2 }))];
+  return all.filter(a => !used.includes(a.t)).map(a => { const f = Math.min(7, films.filter(a.fits).length), o = ['video', 'article', 'album', 'podcast'].reduce((n, k) => n + Math.min(7, pool[k].filter(a.fits).length), 0); return { ...a, f, o, score: f * 2 + o * .5 + (a.like || 0) }; }).filter(a => a.f >= 3 && (a.few || a.o >= 3)).sort((a, b) => b.score - a.score || (a.t < b.t ? -1 : 1))[0] || null;
+}
+const block = start => hold(() => build(start));
+function build(start) { // one themed week: longest films on the weekend, the rest in order
   const c = kv().cursor, week = S.lib.weeks[c], ds = Array.from({ length: 7 }, (_, i) => plus(start, i));
   kv().cursor = c + 1;
   let sets = week ? week.days.map(d => [...d]) : ds.map(() => [null, null, null, null, null]);
@@ -109,12 +126,13 @@ function block(start) { // one themed week: longest films on the weekend, the re
     sets = ds.map(d => weekend(d) ? lw.shift() : rest.shift());
   }
   const ks = ['film', 'video', 'article', 'album', 'podcast'];
+  const own = week ? null : nextTheme(start); if (own) kv().themes = [...(kv().themes || []), own.t].slice(-12);
   ds.forEach((d, n) => {
-    S.days[d] = { date: d, theme: week?.t || 'Your pick of the rest', about: week?.s || 'Unseen titles from earlier weeks, chosen from your ratings.', mode: 'normal', must: 'film', picks: [] };
+    S.days[d] = { date: d, theme: week?.t || own?.t || 'Your pick of the rest', about: week?.s || own?.s || 'Unseen titles from earlier weeks, chosen from your ratings.', mode: 'normal', must: 'film', picks: [] };
     sets[n].forEach((id, j) => {
       const k = ks[j], old = item(id);
       let i = old && !kv().no.includes(id) && !isSeen(old) && hasService(old) && !planned().has(id) ? old : null;
-      if (!i) i = candidates(k, d, old?.min || (k === 'film' ? 100 : 20))[0];
+      if (!i) i = candidates(k, d, old?.min || (k === 'film' ? own && weekend(d) ? 125 : 100 : 20), [], own?.fits)[0];
       if (i) S.days[d].picks.push({ k, id: i.id });
     });
     if (!S.days[d].picks.some(p => p.k === 'film')) S.days[d].must = S.days[d].picks[0]?.k;
