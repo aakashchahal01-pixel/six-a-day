@@ -98,3 +98,5 @@ dialog::backdrop{background:rgba(0,0,0,.42)}
 .tag{display:block;font-size:.78rem;font-weight:600;color:var(--ok)}.hero{width:150px;height:225px;margin:4px auto 16px}
 .nt{display:block;width:100%;text-align:left}.nt .s{display:block;margin-bottom:4px}.nt .tx{white-space:pre-wrap}
 @media(max-width:359px){.pills{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}.now .cov{width:84px;height:126px}}
+.tag.off{color:var(--s)}.fan{display:flex;flex:none}.fan .cov+.cov{margin-left:-26px}.kinds[aria-label=Mood]{flex-wrap:wrap}
+.menu [data-a=ds-go] .s{flex:none}
