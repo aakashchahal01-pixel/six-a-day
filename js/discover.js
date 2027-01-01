@@ -34,7 +34,7 @@ ${three.length ? '<button class="cta alt" data-a="ds-more">Show me three others<
   const about = x => `${x.why ? `<div class="box"><h3>Why it's worth your time</h3><p>${esc(x.why)}</p>${x.note ? `<p class="s" style="margin-top:10px">${esc(x.note)}</p>` : ''}${x.warn ? `<p class="warn">Contains: ${esc(x.warn[0].toLowerCase() + x.warn.slice(1))}</p>` : ''}</div>` : ''}${x.tr ? `<div class="box"><h3>Translation to get</h3><p>${esc(x.tr)}</p></div>` : ''}`;
   const extra = x => x?.tags?.length ? `<p class="s c">${esc(x.tags.join(' · '))}</p>` : '';
   function libBook(id) {
-    const x = G.byId(id); if (!x) return close(); const h = B.have(x); if (h) return own.book(h.id); const no = G.nope()[id], b = (a, t, c = ' alt') => `<button class="cta${c}" data-a="${a}" data-id="${id}">${t}</button>`;
+    const x = G.byId(id); if (!x) return close(); const h = B.owns(x); if (h) return own.book(h.id); const no = G.nope()[id], b = (a, t, c = ' alt') => `<button class="cta${c}" data-a="${a}" data-id="${id}">${t}</button>`;
     show(`${nav()}<div class="body">${halo(x)}${cov(x, 'hero')}<h2 id="sh" class="ttl c" style="margin:0">${esc(x.t)}</h2><p class="s c">${esc(who(x))}</p><p class="s c">${esc([facts(x), x.g].filter(Boolean).join(' · '))}</p>${extra(x)}${x.start || x.e || x.life ? `<p class="tag c" style="margin-top:6px">${x.start ? 'Start here' : x.e ? 'One of the five essentials' : 'One of the 25'}</p>` : ''}
 ${b('ds-want', 'Want to buy', '')}${b('ds-have', 'I own it')}${b('ds-read', 'Already read')}${no ? b('ds-back', 'Put it back in the list') : b('ds-nope', 'Not for me')}${about(x)}</div>`);
   }

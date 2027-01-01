@@ -80,6 +80,11 @@ function* episodes() {
     for (const id of s.eps) if (!logFor(id)) yield id;
   }
 }
+export function left(k) { // everything of one kind that hasn't been finished, seen or turned down
+  if (k === 'series') return S.lib.series.filter(s => !kv().dropped.includes(s.id) && !kv().taste[s.t + '|series'] && !seen().has('series' + norm(s.t)) && kv().settings.services.includes(s.at) && s.eps.some(id => !logFor(id)));
+  return [...Object.values(S.recs), ...Object.values(S.lib.items)].filter(i => i.k === k && !kv().no.includes(i.id) && !isSeen(i) && hasService(i)).filter((i, n, a) => a.findIndex(x => norm(x.t) === norm(i.t) && x.y === i.y) === n);
+}
+export const dayOf = (id, now = today()) => dates().find(d => d >= now && S.days[d].mode !== 'paused' && S.days[d].picks.some(p => p.id === id)); // the day it's on, if any
 export function relay(now = today()) { // always the next unfinished episode, in order
   if (kv().pause) return;
   const g = episodes(), used = new Set();

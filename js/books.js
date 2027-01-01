@@ -14,14 +14,19 @@ const memo = f => { const m = new Map(); return s => { let v = m.get(s); if (v =
 const head = memo(t => norm(String(t || '').split(/[:(]/)[0]) || norm(t));
 const last = memo(by => norm(String(by || '').split(/,| and | & /)[0].trim().split(/\s+/).at(-1)));
 const byOk = (a, b) => !a || !b ? null : nm(a).includes(last(b)) || nm(b).includes(last(a)); // null: can't tell
-export const same = (a, b) => (a.key && a.key === b.key) || (head(a.t) === head(b.t) && byOk(a.by, b.by) !== false);
+// other names of a book. A copy in another language is its own book, so its other names only count for suggestions
+const names = (x, any) => x.aka?.length && (any || !x.lang) ? [x.t, ...x.aka] : [x.t];
+const titled = (a, b, any) => names(a, any).some(t => names(b, any).some(u => head(t) === head(u)));
+export const same = (a, b) => (a.key && a.key === b.key) || (titled(a, b) && byOk(a.by, b.by) !== false);
+export const alike = (a, b) => same(a, b) || (titled(a, b, true) && byOk(a.by, b.by) !== false); // the same work, in any language
+export const owns = x => have(x) || all().find(b => alike(b, x));
 export const have = (x, not) => all().find(b => b !== not && same(b, x));
 export const mine = b => b.owned !== false || b.st !== 'unread' || b.page > 0; // the others are on the to-buy list
 export const year = y => !y ? '' : y < 0 ? `about ${-y} BCE` : y < 1000 ? `${y} CE` : String(y);
 export function refresh() { // newer library text reaches books already on the shelf. Nothing the person wrote is touched
   for (const b of all()) { const x = b.m === 'ok' && inLibrary(b); if (x) { for (const [k, v] of Object.entries({ lib: x.id, d: x.d, why: x.why, note: x.note, warn: x.warn, tr: x.tr })) if (v) b[k] = v; else delete b[k]; b.g ||= x.g; } }
 }
-export const inLibrary = x => { const l = (S.bl || []).filter(b => head(b.t) === head(x.t) && byOk(b.by, x.by) !== false); return l.length > 1 ? l.find(b => byOk(b.by, x.by)) : l[0]; }; // two books can share a title
+export const inLibrary = x => { const l = (S.bl || []).filter(b => titled(b, x) && byOk(b.by, x.by) !== false); return l.length > 1 ? l.find(b => byOk(b.by, x.by)) : l[0]; }; // two books can share a title
 export const isbn = s => { const x = String(s || '').replace(/[^\dXx]/g, '').toUpperCase(); return /^(97[89]\d{10}|\d{9}[\dX])$/.test(x) ? x : ''; };
 export function readings(line) { // every way a typed line could split into title and author
   const s = line.trim(), out = [], put = (t, by) => t.trim() && out.push({ t: t.trim(), by: (by || '').trim() });
@@ -79,7 +84,7 @@ export function markRead(b, x = {}) { // read before the app knew about it
 export function settle(b, x) { // fills a typed entry with the matched book. Returns false when it turned out to be a copy
   const twin = have(x, b);
   if (twin && !b.notes.length && !b.page && !logs().some(l => l.book === b.id)) { delete S.books[b.id]; return false; }
-  Object.assign(b, { t: x.t, by: latin(x.by) ? x.by : b.by || x.by, y: x.y || b.y, c: x.c || b.c, key: x.key || '', m: 'ok' }); b.p ||= x.p || null; delete b.cand; delete b.raw; sync(touch(enrich(b))); return true;
+  Object.assign(b, { t: x.t, by: latin(x.by) ? x.by : b.by || x.by, y: x.y || b.y, c: x.c || b.c, key: x.key || '', m: 'ok' }); b.p ||= x.p || null; if (b.cand) delete b.aka; delete b.cand; delete b.raw; sync(touch(enrich(b))); return true;
 }
 export const sync = b => { for (const l of logs()) if (l.book === b.id) Object.assign(l, { t: b.t, by: b.by, y: b.y, c: b.c }); };
 export function addLines(text) { // one book per line. "(read)" at the end marks one as read
@@ -92,6 +97,32 @@ export function addLines(text) { // one book per line. "(read)" at the end marks
     add(known ? { ...known, key: '' } : { t: code ? 'ISBN ' + code : t.t, by: code ? '' : t.by, m: 'wait', raw: code || s }, r ? 'finished' : 'unread'); added++;
   }
   return { added, dup };
+}
+export const SAID = { loved: 'Loved it', okay: 'It was okay', no: 'Not for me' };
+export function readShelf(text) { // a private list made for this person: { app: 'marque-books', books: [...] }
+  let x; try { x = JSON.parse(text); } catch { return null; } if (x?.app !== 'marque-books' || !Array.isArray(x.books)) return null;
+  const s = (v, n = 200) => typeof v === 'string' ? v.trim().slice(0, n) : '', many = v => Array.isArray(v) ? v : [], n = b => ({ t: s(b.t), by: s(b.by), y: b.y ? num(b.y, -3000, 2100) : null, p: num(b.p, 1, 9999), c: num(b.c, 1, 1e12) });
+  return x.books.filter(b => s(b?.t)).map(b => ({ ...n(b), g: s(b.g), lang: s(b.lang, 30), aka: many(b.aka).map(a => s(a)).filter(Boolean), op: SAID[b.op] ? b.op : '', st: ['finished', 'dropped'].includes(b.st) ? b.st : 'unread', ask: many(b.ask).filter(a => s(a?.t)).map(a => ({ ...n(a), key: '' })) }));
+}
+export function addShelf(list) { // owned books with a status. They're tracked, and never used to guess what the person likes
+  const r = { added: 0, dup: 0, filled: 0 }, set = (b, st) => { if (st === 'finished') markRead(b); else if (st === 'dropped') { drop(b); b.quiet = true; } };
+  for (const x of list) {
+    const old = have(x);
+    if (old) { // what's already here stays. Only a book nobody has touched takes the status from the list
+      const blank = old.st === 'unread' && !old.page && !old.notes.length && !logs().some(l => l.book === old.id), wish = !mine(old); if (wish) old.owned = true;
+      for (const k of ['p', 'c', 'op', 'lang']) if (!old[k] && x[k]) old[k] = x[k]; if (!old.aka?.length && x.aka.length) old.aka = x.aka;
+      if (blank && x.st !== 'unread') { set(old, x.st); r.filled++; } else if (wish) r.added++; else r.dup++; sync(touch(old)); continue;
+    }
+    const b = add({ ...x, key: '', m: x.ask.length ? 'ask' : 'ok' }); Object.assign(b, { t: x.t, by: x.by || b.by, y: x.y || b.y, g: x.g || b.g });
+    for (const k of ['lang', 'op']) if (x[k]) b[k] = x[k]; if (x.aka.length) b.aka = x.aka; if (x.ask.length) { b.cand = x.ask; b.raw = x.t; }
+    set(b, x.st); r.added++;
+  }
+  return r;
+}
+export async function covers(b) { // pictures of other editions, to choose from
+  const q = [b.lang && b.aka?.[0] || b.t, (b.by || '').split(/,| and /)[0]].join(' '), r = (await search(q)).filter(x => alike({ ...b, by: '' }, x)).slice(0, 3), ids = r.map(x => x.c);
+  if (r[0]?.key) try { const e = await fetch(`https://openlibrary.org${r[0].key}/editions.json?limit=100`, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout?.(15000) }).then(x => x.json()); ids.push(...(e.entries || []).filter(x => !x.languages || x.languages.some(l => /eng|hin/.test(l.key))).map(x => x.covers?.[0])); } catch { /* the first ones will do */ }
+  return [...new Set(ids.filter(x => Number.isInteger(x) && x > 0))].slice(0, 12);
 }
 export function addRows(rows) { // a spreadsheet, including Goodreads' own export
   let added = 0, dup = 0;
@@ -115,7 +146,7 @@ export function start(b, page = 0, slot) {
 }
 export function setAside(b) { b.st = 'unread'; b.slot = null; stopTimer(b); tidy(); touch(b); } // the page is kept
 export function swapMain(b) { for (const x of reading()) x.slot = x === b ? 1 : 2; }
-export function drop(b) { b.st = 'dropped'; b.slot = null; stopTimer(b); tidy(); touch(b); }
+export function drop(b) { delete b.quiet; b.st = 'dropped'; b.slot = null; stopTimer(b); tidy(); touch(b); }
 function tidy() { const r = reading(); r.forEach((b, i) => { if (i > 1) { b.st = 'unread'; b.slot = null; } else b.slot = i + 1; }); }
 export function repair() { // after joining a backup: never more than one main and one second book
   const r = reading().sort((a, b) => (a.slot || 9) - (b.slot || 9) || (a.updated > b.updated ? -1 : 1)); r.forEach((b, i) => { if (i > 1) { b.st = 'unread'; b.slot = null; } else b.slot = i + 1; });
@@ -176,7 +207,8 @@ export const due = (now = today()) => all().filter(b => b.st === 'finished' && b
 export function recalled(b) { b.round++; b.due = b.round === 1 ? plus(today(), 60) : null; touch(b); } // three weeks, then two months later
 
 // ---- joining a backup ----
-export const valid = b => b && typeof b.t === 'string' && b.t && ['unread', 'reading', 'finished', 'dropped'].includes(b.st) && Number.isInteger(b.page) && b.page >= 0 && (b.p === null || (Number.isInteger(b.p) && b.p > 0)) && Array.isArray(b.reads) && b.reads.every(e => /^\d{4}-\d\d-\d\d$/.test(e?.d) && Number.isFinite(e.from) && Number.isFinite(e.to) && Number.isFinite(e.min) && Number.isFinite(e.tp)) && Array.isArray(b.notes) && b.notes.every(n => n?.id && typeof n.t === 'string') && Array.isArray(b.mem) && b.mem.length === 3 && b.mem.every(x => typeof x === 'string');
+const PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+export const valid = b => b && typeof b.t === 'string' && b.t && ['unread', 'reading', 'finished', 'dropped'].includes(b.st) && Number.isInteger(b.page) && b.page >= 0 && (b.p === null || (Number.isInteger(b.p) && b.p > 0)) && Array.isArray(b.reads) && b.reads.every(e => /^\d{4}-\d\d-\d\d$/.test(e?.d) && Number.isFinite(e.from) && Number.isFinite(e.to) && Number.isFinite(e.min) && Number.isFinite(e.tp)) && Array.isArray(b.notes) && b.notes.every(n => n?.id && typeof n.t === 'string') && Array.isArray(b.mem) && b.mem.length === 3 && b.mem.every(x => typeof x === 'string') && (b.aka === undefined || (Array.isArray(b.aka) && b.aka.every(x => typeof x === 'string'))) && (b.img === undefined || PHOTO.test(b.img));
 export function merge(theirs) { // returns old id -> kept id. The newer copy wins; notes and reading days from both are kept
   const ids = {};
   for (const x of Object.values(theirs)) {

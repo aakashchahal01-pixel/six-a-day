@@ -17,6 +17,7 @@ const obj = x => x && typeof x === 'object' && !Array.isArray(x);
 const day = d => /^\d{4}-\d\d-\d\d$/.test(d);
 export function readBackup(text) {
   let b; try { b = JSON.parse(text); } catch { throw Error('That file isn\'t a backup from this app.'); }
+  if (b?.app === 'marque-books') throw Error('That\'s your list of books. Add it in Books: My books, Add a list, Choose a file.');
   if (b?.app !== 'six-a-day' || !obj(b.log) || !obj(b.kv) || !obj(b.days) || !obj(b.recs)) throw Error('That file isn\'t a backup from this app.');
   if (b.schema > SCHEMA) throw Error('That backup is from a newer version. Update the app first.');
   for (const [id, l] of Object.entries(b.log)) if (l?.id !== id || !l.t || !l.k || (l.date && !day(l.date)) || (l.rating != null && !(l.rating >= 0.5 && l.rating <= 5))) throw Error('One entry in that backup is damaged, so nothing was changed.');
