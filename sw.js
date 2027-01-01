@@ -1,5 +1,5 @@
 // Offline copy of the app. A new version waits until the person taps Update or closes the app.
-const V = 'app-3.0.0', PICS = 'pics-1';
+const V = 'app-3.1.0', PICS = 'pics-1';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/main.js', 'js/store.js', 'js/plan.js', 'js/library.js', 'js/io.js', 'js/art.js', 'js/mark.js', 'js/review.js', 'js/books.js', 'js/bookview.js', 'js/suggest.js', 'js/discover.js', 'library/books.json', 'library/library.json', 'library/manifest.json', 'manifest.webmanifest', 'icons/180.png', 'icons/192.png', 'icons/512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('app-') && k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
