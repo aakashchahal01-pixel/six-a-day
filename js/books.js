@@ -10,12 +10,18 @@ const touch = b => { b.updated = new Date().toISOString(); return b; };
 const num = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
 
 // ---- which book is it? ----
-const head = t => norm(String(t || '').split(/[:(]/)[0]) || norm(t);
-const last = by => norm(String(by || '').split(/,| and | & /)[0].trim().split(/\s+/).at(-1));
-const byOk = (a, b) => !a || !b ? null : norm(a).includes(last(b)) || norm(b).includes(last(a)); // null: can't tell
+const memo = f => { const m = new Map(); return s => { let v = m.get(s); if (v === undefined) { if (m.size > 9000) m.clear(); m.set(s, v = f(s)); } return v; }; }, nm = memo(norm); // 500 books are compared often
+const head = memo(t => norm(String(t || '').split(/[:(]/)[0]) || norm(t));
+const last = memo(by => norm(String(by || '').split(/,| and | & /)[0].trim().split(/\s+/).at(-1)));
+const byOk = (a, b) => !a || !b ? null : nm(a).includes(last(b)) || nm(b).includes(last(a)); // null: can't tell
 export const same = (a, b) => (a.key && a.key === b.key) || (head(a.t) === head(b.t) && byOk(a.by, b.by) !== false);
 export const have = (x, not) => all().find(b => b !== not && same(b, x));
-export const inLibrary = x => (S.bl || []).find(b => head(b.t) === head(x.t) && byOk(b.by, x.by) !== false);
+export const mine = b => b.owned !== false || b.st !== 'unread' || b.page > 0; // the others are on the to-buy list
+export const year = y => !y ? '' : y < 0 ? `about ${-y} BCE` : y < 1000 ? `${y} CE` : String(y);
+export function refresh() { // newer library text reaches books already on the shelf. Nothing the person wrote is touched
+  for (const b of all()) { const x = b.m === 'ok' && inLibrary(b); if (x) { for (const [k, v] of Object.entries({ lib: x.id, d: x.d, why: x.why, note: x.note, warn: x.warn, tr: x.tr })) if (v) b[k] = v; else delete b[k]; b.g ||= x.g; } }
+}
+export const inLibrary = x => { const l = (S.bl || []).filter(b => head(b.t) === head(x.t) && byOk(b.by, x.by) !== false); return l.length > 1 ? l.find(b => byOk(b.by, x.by)) : l[0]; }; // two books can share a title
 export const isbn = s => { const x = String(s || '').replace(/[^\dXx]/g, '').toUpperCase(); return /^(97[89]\d{10}|\d{9}[\dX])$/.test(x) ? x : ''; };
 export function readings(line) { // every way a typed line could split into title and author
   const s = line.trim(), out = [], put = (t, by) => t.trim() && out.push({ t: t.trim(), by: (by || '').trim() });
@@ -82,7 +88,7 @@ export function addLines(text) { // one book per line. "(read)" at the end marks
     s = s.trim().replace(/^(?:\d{1,3}[.)]\s+|[-*•–—]\s+|\[[ x]?\]\s*)/i, '').replace(/^["“](.*)["”]$/, '$1').trim(); if (!s) continue;
     const r = /\s*[([]\s*(?:already\s+)?(?:read|finished)\s*[)\]]\s*$|\s+[-–—]\s+(?:already\s+)?(?:read|finished)\s*$/i.exec(s); if (r) s = s.slice(0, r.index).trim(); if (!s) continue;
     const ways = readings(s), known = ways.map(inLibrary).find(Boolean), code = isbn(s), t = known || ways[0];
-    if (ways.some(w => have(w)) || (known && have(known)) || (code && all().some(b => b.raw === code))) { dup++; continue; }
+    const old = ways.map(w => have(w)).find(Boolean) || (known && have(known)) || (code && all().find(b => b.raw === code)); if (old) { if (mine(old)) dup++; else { old.owned = true; if (r) markRead(old); touch(old); added++; } continue; }
     add(known ? { ...known, key: '' } : { t: code ? 'ISBN ' + code : t.t, by: code ? '' : t.by, m: 'wait', raw: code || s }, r ? 'finished' : 'unread'); added++;
   }
   return { added, dup };
@@ -92,9 +98,9 @@ export function addRows(rows) { // a spreadsheet, including Goodreads' own expor
   for (const r of rows) {
     const t = (r.title || r.name || r.book || '').replace(/\s*\([^()]*#[^()]*\)\s*$/, '').trim(); if (!t) continue;
     const by = (r.author || r.authors || r.by || '').trim(), shelf = (r.exclusiveshelf || r.status || r.shelf || '').toLowerCase(), code = isbn(r.isbn13) || isbn(r.isbn);
-    if (have({ t, by })) { dup++; continue; }
+    const old = have({ t, by }); if (old && (mine(old) || /to-read|want/.test(shelf))) { dup++; continue; }
     const date = (r.dateread || r.datefinished || '').replace(/\//g, '-'), rate = +(r.myrating || r.rating), read = /^(read|finished|completed|done)$/.test(shelf.trim()), known = inLibrary({ t, by });
-    const ok = /^\d{4}-\d\d-\d\d$/.test(date) && date <= today();
+    const ok = /^\d{4}-\d\d-\d\d$/.test(date) && date <= today(); if (old) { old.owned = true; if (read) markRead(old, { date: ok ? date : null, rating: rate >= .5 && rate <= 5 ? rate : null, review: r.myreview || '' }); touch(old); added++; continue; }
     add({ ...(known || { t, by, m: 'wait', raw: code || [t, by].filter(Boolean).join(' by ') }), key: '', p: num(r.numberofpages || r.pages, 1, 9999) || known?.p, y: known?.y || num(r.originalpublicationyear || r.year || r.yearpublished, -3000, 2100), owned: !/to-read|want/.test(shelf), date: ok ? date : null, rating: rate >= .5 && rate <= 5 ? rate : null, review: r.myreview || '' }, read ? 'finished' : 'unread'); added++;
   }
   return { added, dup };
@@ -105,7 +111,7 @@ export function start(b, page = 0, slot) {
   const cur = reading().filter(x => x !== b); slot ||= cur.some(x => x.slot === 1) ? 2 : 1;
   for (const x of cur) if (x.slot === slot) setAside(x);
   if (b.st !== 'reading') { b.start = today(); if (b.st === 'finished') { b.page = 0; b.due = null; } }
-  b.st = 'reading'; b.slot = slot; b.page = num(page, 0, b.p || 9999) ?? 0; touch(b);
+  b.st = 'reading'; b.owned = true; b.slot = slot; b.page = num(page, 0, b.p || 9999) ?? 0; touch(b);
 }
 export function setAside(b) { b.st = 'unread'; b.slot = null; stopTimer(b); tidy(); touch(b); } // the page is kept
 export function swapMain(b) { for (const x of reading()) x.slot = x === b ? 1 : 2; }

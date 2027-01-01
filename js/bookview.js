@@ -1,12 +1,12 @@
 // The Books tab: what it shows and what each tap does. The rules live in books.js.
 import { S } from './store.js';
 import * as P from './plan.js'; import * as B from './books.js'; import * as IO from './io.js';
-import { art } from './art.js';
+import { art } from './art.js'; import { discover } from './discover.js';
 export function books(ui) {
   const { $, esc, ic, show, nav, act, save, toast, render, close, chooseFile, short, hm, finishSheet, stars, sheet } = ui;
   let sub = 'reading', draft = { q: '', list: null, pick: null, busy: false, err: '' }, working = false, stalled = false;
   const cov = (b, c = '') => `<span class="cov art ${c}">${art({ ...b, k: 'book' })}</span>`;
-  const who = b => [b.by, b.y].filter(Boolean).join(', '), pct = b => b.p ? Math.min(100, Math.round(b.page / b.p * 100)) : null;
+  const who = b => [b.by, B.year(b.y)].filter(Boolean).join(', '), pct = b => b.p ? Math.min(100, Math.round(b.page / b.p * 100)) : null;
   const at = b => `Page ${b.page}${b.p ? ' of ' + b.p : ''}`, day = d => P.asDate(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', ...(d.slice(0, 4) !== P.today().slice(0, 4) && { year: 'numeric' }) });
   const body = (title, html, l, r) => show(`${nav(l, r)}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 6px">${esc(title)}</h2>${html}</div>`);
   const row = (b, extra = '') => `<button class="bk" data-a="book" data-id="${b.id}">${cov(b)}<span><span class="nm">${esc(b.t)}</span><span class="s">${esc(who(b))}</span>${extra}</span></button>`;
@@ -14,7 +14,9 @@ export function books(ui) {
   const line = t => `<span class="s" style="display:block">${esc(t)}</span>`;
   const since = () => Math.max(0, Math.round((Date.now() - S.kv.timer.at) / 6e4));
 
-  // ---- the three pages ----
+  const DS = discover(ui, { cov, who, body, list, line, day, book: id => book(id) });
+
+  // ---- the pages ----
   function goalText(b) {
     const d = P.today(), m = B.minutesOn(d), g = B.cfg().goal, left = B.left(d);
     if (S.kv.pause) return '<b>Your plan is paused.</b> No goal until you\'re back.';
@@ -28,7 +30,7 @@ export function books(ui) {
   }
   function readingPage() {
     const [a, b] = B.reading(), t = S.kv.timer, g = B.newGoal();
-    if (!a) { const next = B.all().filter(x => x.st === 'unread').slice(0, 1).length; return `<div class="empty">${ic('books')}<p><b>What are you reading?</b></p><p class="s">Keep one main book, and a second if you like.</p></div><button class="cta" data-a="bk-add">Add a book</button>${next ? '<button class="cta alt" data-a="bk-tab" data-k="mine">Choose from my books</button>' : ''}`; }
+    if (!a) { const next = B.all().some(x => x.st === 'unread' && B.mine(x)); return `<div class="empty">${ic('books')}<p><b>What are you reading?</b></p><p class="s">Keep one main book, and a second if you like.</p></div><button class="cta" data-a="bk-add">Add a book</button>${next ? '<button class="cta alt" data-a="bk-tab" data-k="mine">Choose from my books</button>' : ''}<button class="cta alt" data-a="bk-tab" data-k="next">Help me choose</button>`; }
     const on = t?.b === a.id;
     return `<section class="now"><button class="top" data-a="book" data-id="${a.id}">${cov(a)}<span><span class="s">Main book</span><span class="ttl">${esc(a.t)}</span><span class="s">${esc(a.by)}</span></span></button>${a.p ? `<div class="bar"><i style="width:${pct(a)}%"></i></div>` : ''}<div class="two s"${a.p ? '' : ' style="margin-top:12px"'}><span>${at(a)}</span><span>${a.p ? pct(a) + '%' : ''}</span></div><p class="why">${goalText(a)} ${endText(a)}</p>
 ${on ? `<p class="why"><b>Timer: <span id="tmr">${hm(since())}</span></b></p><div class="acts b"><button class="pill k" data-a="bk-stop">Stop and save</button><button class="pill" data-a="bk-cancel">Cancel timer</button></div>` : `<div class="acts b"><button class="pill k" data-a="bk-plus" data-id="${a.id}" aria-label="Add 10 pages">+10 pages</button><button class="pill" data-a="bk-page" data-id="${a.id}">Set page</button><button class="pill" data-a="bk-timer" data-id="${a.id}">Timer</button></div>`}</section>
@@ -37,9 +39,9 @@ ${b ? list('Second book', [b], x => line(at(x) + (x.p ? `, ${pct(x)}%` : ''))) :
 <div class="menu" style="margin-top:24px"><button data-a="bk-goals"><span>Daily goal</span><span class="s">${hm(B.cfg().goal)}</span></button>${b ? '' : '<button data-a="bk-tab" data-k="mine">Pick a second book</button>'}</div>`;
   }
   function minePage() {
-    const all = B.all(), on = s => all.filter(b => b.st === s).sort((a, b) => s === 'finished' ? (a.updated > b.updated ? -1 : 1) : P.norm(a.t) < P.norm(b.t) ? -1 : 1), ask = all.filter(b => b.m === 'ask'), wait = all.filter(b => b.m === 'wait').length;
+    const all = B.all(), on = s => all.filter(b => b.st === s && B.mine(b)).sort((a, b) => s === 'finished' ? (a.updated > b.updated ? -1 : 1) : P.norm(a.t) < P.norm(b.t) ? -1 : 1), ask = all.filter(b => b.m === 'ask'), wait = all.filter(b => b.m === 'wait').length;
     const top = '<div class="acts b"><button class="pill k" data-a="bk-add">Add a book</button><button class="pill" data-a="bk-list">Add a list</button></div>';
-    if (!all.length) return `${top}<div class="empty">${ic('books')}<p><b>No books yet</b></p><p class="s">Add one, or paste every book you own in one go.</p></div>`;
+    if (!all.some(B.mine)) return `${top}<div class="empty">${ic('books')}<p><b>No books yet</b></p><p class="s">Add one, or paste every book you own in one go.</p></div>`;
     return `${top}${wait ? `<p class="s" role="status" style="margin-top:14px">${stalled || !navigator.onLine ? `${wait} ${wait === 1 ? 'book is' : 'books are'} waiting to be looked up. I'll try again when you're online.` : `Looking up ${wait} ${wait === 1 ? 'book' : 'books'}. You can carry on.`}</p>` : ''}
 ${ask.length ? `<h2>Is this the right book?</h2><p class="s" style="margin-bottom:8px">I wasn't sure about ${ask.length === 1 ? 'this one' : 'these'}.</p><div class="list">${ask.map(b => `<button class="bk" data-a="bk-which" data-id="${b.id}">${cov(b)}<span><span class="nm">${esc(b.t)}</span><span class="s">${esc(b.by || 'Tap to choose')}</span></span></button>`).join('')}</div>` : ''}
 ${list('Reading', on('reading'), b => line(at(b)))}${list('Not read yet', on('unread').filter(b => b.m !== 'ask'), b => line(b.page ? `Set aside on page ${b.page}` : b.p ? b.p + ' pages' : ''))}${list('Finished', on('finished'), b => { const l = P.logs().find(x => x.book === b.id && x.rating); return l ? `<span class="s" style="display:block" aria-label="${l.rating} out of 5">${stars(l.rating)}</span>` : ''; })}${list('Dropped', on('dropped'), b => line(`Stopped on page ${b.page}`))}`;
@@ -49,7 +51,7 @@ ${list('Reading', on('reading'), b => line(at(b)))}${list('Not read yet', on('un
     const bs = B.all().filter(b => b.notes.length).sort((a, b) => a.notes.at(-1).at > b.notes.at(-1).at ? -1 : 1);
     return `${B.all().length ? '<button class="cta" data-a="bk-note">Add a note</button>' : ''}${bs.length ? bs.map(b => `<h2>${esc(b.t)}</h2>${notesOf(b)}`).join('') : `<div class="empty">${ic('books')}<p><b>No notes yet</b></p><p class="s">Save a quote or a thought with its page, so you can find it again.</p></div>`}`;
   }
-  const view = () => `<h1>Books</h1><div class="pills" role="group" aria-label="Books sections">${[['reading', 'Reading'], ['mine', 'My books'], ['notes', 'Notes']].map(([k, n]) => `<button class="pill" data-a="bk-tab" data-k="${k}" aria-pressed="${k === sub}">${n}</button>`).join('')}</div>${{ reading: readingPage, mine: minePage, notes: notesPage }[sub]()}`;
+  const view = () => `<h1>Books</h1><div class="pills" role="group" aria-label="Books sections">${[['reading', 'Reading'], ['mine', 'My books'], ['discover', 'Discover'], ['buy', 'To buy'], ['next', 'Read next'], ['notes', 'Notes']].map(([k, n]) => `<button class="pill" data-a="bk-tab" data-k="${k}" aria-pressed="${k === sub}">${n}</button>`).join('')}</div>${{ reading: readingPage, mine: minePage, notes: notesPage, ...DS.views }[sub]()}`;
 
   // ---- Today ----
   const showing = d => { const a = B.reading()[0], x = S.days[d]; return a && !S.kv.pause && (x?.mode !== 'busy' || x.must === 'book' || a.reads.some(r => r.d === d)) ? a : null; };
@@ -62,15 +64,15 @@ ${list('Reading', on('reading'), b => line(at(b)))}${list('Not read yet', on('un
 
   // ---- a book's own page ----
   function book(id) {
-    const b = S.books[id]; if (!b) return close(); const l = P.logs().filter(x => x.book === id).sort((x, y) => (x.date || '') < (y.date || '') ? 1 : -1)[0], r = b.st === 'reading', f = b.st === 'finished';
+    const b = S.books[id]; if (!b) return close(); const l = P.logs().filter(x => x.book === id).sort((x, y) => (x.date || '') < (y.date || '') ? 1 : -1)[0], r = b.st === 'reading', f = b.st === 'finished', wish = !B.mine(b);
     show(`${nav()}<div class="body">${cov(b, 'hero')}<h2 id="sh" class="ttl c" style="margin:0">${esc(b.t)}</h2><p class="s c">${esc(who(b))}</p><p class="s c">${esc([b.p ? b.p + ' pages' : '', b.d, b.g, b.from].filter(Boolean).join(' · '))}</p>
 ${r ? `${b.p ? `<div class="bar"><i style="width:${pct(b)}%"></i></div>` : ''}<div class="two s"${b.p ? '' : ' style="margin-top:12px"'}><span>${at(b)}</span><span>${b.p ? pct(b) + '%' : ''}</span></div><p class="s" style="margin-top:4px">${b.slot === 1 || B.pace(b).real ? endText(b) : ''}</p><button class="cta" data-a="bk-page" data-id="${id}">Set page</button><button class="cta alt" data-a="bk-finish" data-id="${id}">I finished it</button>`
       : f ? `${l?.rating ? `<p class="c" style="color:var(--star);font-size:1.3rem;margin-top:8px" aria-label="${l.rating} out of 5">${stars(l.rating)}</p>` : ''}${l?.review ? `<div class="box"><p>${esc(l.review)}</p></div>` : ''}${l ? `<button class="cta" data-a="log" data-id="${l.id}">Your rating and review</button>` : ''}<button class="cta alt" data-a="bk-start" data-id="${id}">Read it again</button>`
-      : `<button class="cta" data-a="bk-start" data-id="${id}">${b.page ? 'Pick it up again' : 'Start reading'}</button><button class="cta alt" data-a="bk-read" data-id="${id}">I've already read it</button>`}
-${b.why ? `<div class="box"><h3>Why it's worth your time</h3><p>${esc(b.why)}</p>${b.note ? `<p class="s" style="margin-top:10px">${esc(b.note)}</p>` : ''}${b.warn ? `<p class="warn">Contains: ${esc(b.warn.toLowerCase())}</p>` : ''}</div>` : ''}${b.tr ? `<div class="box"><h3>Translation to get</h3><p>${esc(b.tr)}</p></div>` : ''}
+      : wish ? DS.buy(b) : `<button class="cta" data-a="bk-start" data-id="${id}">${b.page ? 'Pick it up again' : 'Start reading'}</button><button class="cta alt" data-a="bk-read" data-id="${id}">I've already read it</button>`}
+${DS.about(b)}
 ${f ? `<h2>Three things worth remembering</h2>${b.mem.some(x => x.trim()) ? b.mem.filter(x => x.trim()).map(x => `<div class="box"><p>${esc(x)}</p></div>`).join('') : ''}<button class="cta alt" data-a="bk-mem" data-id="${id}">${b.mem.some(x => x.trim()) ? 'Change them' : 'Write them down'}</button>` : ''}
 <h2>Notes</h2>${notesOf(b)}<button class="cta alt" data-a="bk-note" data-id="${id}">Add a note</button>
-<div class="menu" style="margin-top:28px"><button data-a="bk-edit" data-id="${id}">Edit details</button>${r && b.slot === 2 ? `<button data-a="bk-main" data-id="${id}">Make it my main book</button>` : ''}${r ? `<button data-a="bk-aside" data-id="${id}">Set it aside for now</button><button data-a="bk-drop" data-id="${id}">Drop it</button>` : b.st === 'unread' && b.page ? `<button data-a="bk-drop" data-id="${id}">Drop it</button>` : ''}<button class="red" data-a="bk-del" data-id="${id}">Remove from my books</button></div></div>`);
+<div class="menu" style="margin-top:28px"><button data-a="bk-edit" data-id="${id}">Edit details</button>${r && b.slot === 2 ? `<button data-a="bk-main" data-id="${id}">Make it my main book</button>` : ''}${r ? `<button data-a="bk-aside" data-id="${id}">Set it aside for now</button><button data-a="bk-drop" data-id="${id}">Drop it</button>` : b.st === 'unread' && b.page ? `<button data-a="bk-drop" data-id="${id}">Drop it</button>` : ''}<button class="red" data-a="bk-del" data-id="${id}">Remove from my ${wish ? 'to-buy list' : 'books'}</button></div></div>`);
   }
   function pageSheet(id, min) {
     const b = S.books[id]; if (!b) return close();
@@ -98,7 +100,7 @@ ${f ? `<h2>Three things worth remembering</h2>${b.mem.some(x => x.trim()) ? b.me
   } find.n = 0;
   function shelf(x) { // where should it go?
     draft.pick = x; const h = B.have(x); if (h) return book(h.id);
-    show(`${nav()}<div class="body">${cov(x, 'hero')}<h2 id="sh" class="ttl c" style="margin:0">${esc(x.t)}</h2><p class="s c">${esc(who(x))}</p><button class="cta" data-a="bk-put" data-k="unread">I have it, not read yet</button><button class="cta alt" data-a="bk-put" data-k="reading">I'm reading it now</button><button class="cta alt" data-a="bk-put" data-k="finished">I've already read it</button></div>`);
+    show(`${nav()}<div class="body">${cov(x, 'hero')}<h2 id="sh" class="ttl c" style="margin:0">${esc(x.t)}</h2><p class="s c">${esc(who(x))}</p><button class="cta" data-a="bk-put" data-k="unread">I have it, not read yet</button><button class="cta alt" data-a="bk-put" data-k="reading">I'm reading it now</button><button class="cta alt" data-a="bk-put" data-k="finished">I've already read it</button><button class="cta alt" data-a="bk-put" data-k="want">I want to buy it</button></div>`);
   }
   function startSheet(id) {
     const b = S.books[id], cur = B.reading().filter(x => x.id !== id), again = b.st === 'finished', slot = (n, t, s) => `<button class="cta${n === (cur.some(x => x.slot === 1) ? 2 : 1) ? '' : ' alt'}" data-a="bk-start-go" data-id="${id}" data-k="${n}">${t}</button>${s ? `<p class="s c" style="margin-top:6px">${esc(s)}</p>` : ''}`, held = n => cur.find(x => x.slot === n);
@@ -141,7 +143,7 @@ ${f ? `<h2>Three things worth remembering</h2>${b.mem.some(x => x.trim()) ? b.me
     'bk-instead': () => act(() => { const x = S.days[P.today()]; x.picks = x.picks.filter(p => p.k !== 'article'); x.keepArticle = true; }, 'The article is off today\'s list'), 'bk-keep': () => { S.days[P.today()].keepArticle = true; save(); render(); },
     'bk-add': () => { draft = { q: '', list: null, pick: null, busy: false, err: '' }; body('Add a book', addForm()); $('#bq').focus(); }, 'bk-find': find,
     'bk-choose': e => shelf(draft.list[+e.k]), 'bk-typed': () => { const q = draft.q.trim(), w = B.readings(q)[0]; if (!q) return; shelf(B.isbn(q) ? { t: 'ISBN ' + B.isbn(q), by: '', m: 'wait', raw: B.isbn(q) } : { ...w, m: 'wait', raw: q }); },
-    'bk-put': e => { const x = draft.pick; draft.pick = null; close(); let b; act(() => { b = B.add(x, e.k === 'finished' ? 'finished' : 'unread'); }, 'Added to your books'); sub = e.k === 'reading' ? 'reading' : 'mine'; ui.go('books'); if (e.k === 'reading') startSheet(b.id); else if (e.k === 'finished') finishSheet(P.logs().find(l => l.book === b.id).id); work(); },
+    'bk-put': e => { const x = draft.pick; draft.pick = null; close(); let b; act(() => { b = B.add(e.k === 'want' ? { ...x, owned: false } : x, e.k === 'finished' ? 'finished' : 'unread'); }, e.k === 'want' ? 'On your to-buy list' : 'Added to your books'); sub = e.k === 'reading' ? 'reading' : e.k === 'want' ? 'buy' : 'mine'; ui.go('books'); if (e.k === 'reading') startSheet(b.id); else if (e.k === 'finished') finishSheet(P.logs().find(l => l.book === b.id).id); work(); },
     'bk-list': () => body('Add a list', `<p class="s">One book on each line, like Samskara by Ananthamurthy. I'll mark them as not read yet. Put (read) after any you've finished.</p><div class="f"><label class="vh" for="bl">Your books</label><textarea id="bl" rows="8"></textarea></div><button class="cta" data-a="bk-list-go">Add them</button><button class="cta alt" data-a="bk-file">Choose a file instead</button><p class="s" style="margin-top:12px">A text file, a spreadsheet saved as CSV, or Goodreads' export. To find each book, I send its title and author to Open Library, and nothing else.</p>`),
     'bk-list-go': () => { const t = $('#bl').value; if (!t.trim()) return toast('Add at least one title.'); close(); act(() => B.addLines(t), added); work(); },
     'bk-file': () => chooseFile('.csv,.txt,text/csv,text/plain', async f => { const t = await f.text(), rows = /\.csv$/i.test(f.name) || /^"?(title|name|book|book id)"?\s*,/i.test(t.replace(/^\ufeff/, '')) ? IO.csv(t) : null; if (rows && !rows.some(r => r.title || r.name || r.book)) throw Error('I need a column called Title in that file.'); close(); act(() => rows ? B.addRows(rows) : B.addLines(t), added); work(); }),
@@ -153,7 +155,7 @@ ${f ? `<h2>Three things worth remembering</h2>${b.mem.some(x => x.trim()) ? b.me
     'bk-finish': e => { const l = B.finish(S.books[e.id]); save(); finishSheet(l.id); },
     'bk-main': e => { close(); act(() => B.swapMain(S.books[e.id]), 'Main book changed'); }, 'bk-aside': e => { close(); act(() => B.setAside(S.books[e.id]), 'Set aside. Your page is kept.'); },
     'bk-drop': e => { close(); act(() => B.drop(S.books[e.id]), 'Dropped. On to a better one.'); },
-    'bk-del': e => { close(); act(() => { const b = S.books[e.id]; if (S.kv.timer?.b === e.id) S.kv.timer = null; if (S.kv.noteDraft?.b === e.id) S.kv.noteDraft = null; delete S.books[e.id]; if (b.st === 'reading') B.repair(); }, 'Removed from your books'); },
+    'bk-del': e => { close(); act(() => { const b = S.books[e.id]; if (S.kv.timer?.b === e.id) S.kv.timer = null; if (S.kv.noteDraft?.b === e.id) S.kv.noteDraft = null; delete S.books[e.id]; if (b.st === 'reading') B.repair(); }, 'Removed'); },
     'bk-mem': e => memSheet(e.id), 'bk-edit': e => edit(e.id),
     'bk-edit-save': e => { const v = k => $('#e-' + k).value.trim(), y = v('y'), p = v('p'), bad = m => { $('#eerr').textContent = m; }; if (!v('t')) return bad('A book needs a title.'); if (y && !/^-?\d{1,4}$/.test(y)) return bad('Write the year as a number, like 1965.'); if (p && (!/^\d{1,4}$/.test(p) || +p < 1)) return bad('Write the pages as a number, like 320.'); if (p && +p < S.books[e.id].page && S.books[e.id].st === 'reading') return bad(`You're already on page ${S.books[e.id].page}.`);
       close(); act(() => { const b = S.books[e.id]; Object.assign(b, { t: v('t'), by: v('by'), y: y ? +y : null, p: p ? +p : null, g: v('g'), updated: new Date().toISOString() }); if (b.m === 'ask') { b.m = 'wait'; b.raw = b.by ? b.t + ' by ' + b.by : b.t; delete b.cand; } B.sync(b); }, 'Saved'); work(); },
@@ -166,8 +168,9 @@ ${f ? `<h2>Three things worth remembering</h2>${b.mem.some(x => x.trim()) ? b.me
     'bk-recall-ok': e => { B.recalled(S.books[e.id]); save(); close(); }, 'bk-recall-later': e => { S.books[e.id].due = P.plus(P.today(), 3); save(); render(); }
   };
   function keepNote() { const t = $('#nt'); if (!t || !S.kv.noteDraft || sheet.querySelector('[data-a=bk-note-del]')) return; Object.assign(S.kv.noteDraft, { t: t.value, p: $('#np').value, k: sheet.querySelector('[data-a=bk-nk][aria-pressed=true]').dataset.k, ...($('#nb') && { b: $('#nb').value }) }); save(); }
+  Object.assign(A, DS.A);
   function input(t) { // true when this screen handled it
-    if (t.id === 'bq') draft.q = t.value; else if (t.dataset.mem) { B.setMem(S.books[t.dataset.id], +t.dataset.mem, t.value); save(); } else if (['nt', 'np', 'nb'].includes(t.id)) keepNote(); else return false; return true;
+    if (DS.input(t)) return true; if (t.id === 'bq') draft.q = t.value; else if (t.dataset.mem) { B.setMem(S.books[t.dataset.id], +t.dataset.mem, t.value); save(); } else if (['nt', 'np', 'nb'].includes(t.id)) keepNote(); else return false; return true;
   }
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'bq') { e.preventDefault(); find(); } else if (e.key === 'Enter' && ['pg', 'pm', 'pt'].includes(e.target.id)) { e.preventDefault(); sheet.querySelector('[data-a=bk-page-save]')?.click(); } });
   setInterval(() => { if (S.kv.timer && $('#tmr')) $('#tmr').textContent = hm(since()); }, 15000);

@@ -282,7 +282,7 @@ document.addEventListener('toggle', e => { const d = e.target.dataset?.day; if (
 function render(top) {
   const setup = !S.kv.settings?.setup || S.kv.redo, y = scrollY;
   tabs.hidden = setup;
-  app.innerHTML = setup ? setupView() : { today: todayView, week: weekView, books: BK.view, add: addView, library: libraryView, me: meView }[tab]();
+  app.innerHTML = setup ? setupView() : { today: todayView, week: weekView, books: BK.view, add: addView, library: libraryView, me: meView }[tab](); const ps = app.querySelector('.pills'), on = ps?.querySelector('[aria-pressed=true]'); if (on) ps.scrollLeft = on.offsetLeft - ps.offsetLeft - (ps.clientWidth - on.offsetWidth) / 2;
   if (!setup) tabs.innerHTML = [['today', 'Today'], ['week', 'Week'], ['books', 'Books'], ['add', 'Add'], ['library', 'Library'], ['me', 'Me']].map(([k, n]) => `<button data-a="tab" data-k="${k}"${tab === k ? ' aria-current="page"' : ''}>${ic(k)}<span>${n}</span></button>`).join('');
   if (top === true) { scrollTo(0, 0); app.focus({ preventScroll: true }); } else scrollTo(0, y);
 }
@@ -300,7 +300,7 @@ async function quiet() { // at most one silent check an hour, never while a shee
 async function start() {
   try { await open(); } catch (e) { app.innerHTML = `<div class="empty"><p><b>Your saved history couldn't be opened</b></p><p class="s">It hasn't been deleted. Close the app fully and open it again. Private browsing can also cause this.</p></div><button class="cta" onclick="location.reload()">Try again</button>`; app.querySelector('button').onclick = () => location.reload(); return; }
   try { await L.load(); } catch (e) { app.innerHTML = `<div class="empty"><p><b>The picks couldn't be opened</b></p><p class="s">Your history is safe. Connect to the internet once and try again.</p></div><button class="cta">Try again</button>`; app.querySelector('button').onclick = () => location.reload(); return; }
-  S.bl = await fetch('library/books.json').then(r => r.json()).catch(() => []); P.defaults(); Bk.repair(); if (IO.tidyPasted() && S.kv.settings.setup) replaceSeen(); if (S.kv.settings.setup) P.ensure(); S.kv.redo = false; await save(); render(true); quiet(); BK.work();
+  S.bl = await fetch('library/books.json').then(r => r.json()).catch(() => []); P.defaults(); Bk.repair(); Bk.refresh(); if (IO.tidyPasted() && S.kv.settings.setup) replaceSeen(); if (S.kv.settings.setup) P.ensure(); S.kv.redo = false; await save(); render(true); quiet(); BK.work();
 }
 start();
 
@@ -311,5 +311,5 @@ if ('serviceWorker' in navigator) {
     if (r.waiting) ready(r.waiting);
     r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') ready(w); }); });
   }).catch(() => {});
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !once) { once = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if ((had || newWorker) && !once) { once = true; location.reload(); } });
 }
