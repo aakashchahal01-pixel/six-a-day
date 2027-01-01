@@ -6,6 +6,7 @@ export function books(ui) {
   const { $, esc, ic, show, nav, act, save, toast, render, close, chooseFile, short, hm, finishSheet, stars, sheet } = ui;
   let sub = 'reading', draft = { q: '', list: null, pick: null, busy: false, err: '' }, working = false, stalled = false;
   const cov = (b, c = '') => `<span class="cov art ${c}">${art({ ...b, k: 'book' })}</span>`;
+  const own = b => `<div class="halo art" aria-hidden="true">${art({ ...b, k: 'book' })}</div>`;
   const who = b => [b.by, B.year(b.y)].filter(Boolean).join(', '), pct = b => b.p ? Math.min(100, Math.round(b.page / b.p * 100)) : null;
   const at = b => `Page ${b.page}${b.p ? ' of ' + b.p : ''}`, day = d => P.asDate(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', ...(d.slice(0, 4) !== P.today().slice(0, 4) && { year: 'numeric' }) });
   const body = (title, html, l, r) => show(`${nav(l, r)}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 6px">${esc(title)}</h2>${html}</div>`);
@@ -14,7 +15,7 @@ export function books(ui) {
   const line = t => `<span class="s" style="display:block">${esc(t)}</span>`;
   const since = () => Math.max(0, Math.round((Date.now() - S.kv.timer.at) / 6e4));
 
-  const DS = discover(ui, { cov, who, body, list, line, day, book: id => book(id) });
+  const DS = discover(ui, { cov, halo: own, who, body, list, line, day, book: id => book(id) });
 
   // ---- the pages ----
   function goalText(b) {
@@ -65,7 +66,7 @@ ${list('Reading', on('reading'), b => line(at(b)))}${list('Not read yet', on('un
   // ---- a book's own page ----
   function book(id) {
     const b = S.books[id]; if (!b) return close(); const l = P.logs().filter(x => x.book === id).sort((x, y) => (x.date || '') < (y.date || '') ? 1 : -1)[0], r = b.st === 'reading', f = b.st === 'finished', wish = !B.mine(b);
-    show(`${nav()}<div class="body">${cov(b, 'hero')}<h2 id="sh" class="ttl c" style="margin:0">${esc(b.t)}</h2><p class="s c">${esc(who(b))}</p><p class="s c">${esc([b.p ? b.p + ' pages' : '', b.d, b.g, b.from].filter(Boolean).join(' · '))}</p>
+    show(`${nav()}<div class="body">${own(b)}${cov(b, 'hero')}<h2 id="sh" class="ttl c" style="margin:0">${esc(b.t)}</h2><p class="s c">${esc(who(b))}</p><p class="s c">${esc([b.p ? b.p + ' pages' : '', b.d, b.g, b.from].filter(Boolean).join(' · '))}</p>
 ${r ? `${b.p ? `<div class="bar"><i style="width:${pct(b)}%"></i></div>` : ''}<div class="two s"${b.p ? '' : ' style="margin-top:12px"'}><span>${at(b)}</span><span>${b.p ? pct(b) + '%' : ''}</span></div><p class="s" style="margin-top:4px">${b.slot === 1 || B.pace(b).real ? endText(b) : ''}</p><button class="cta" data-a="bk-page" data-id="${id}">Set page</button><button class="cta alt" data-a="bk-finish" data-id="${id}">I finished it</button>`
       : f ? `${l?.rating ? `<p class="c" style="color:var(--star);font-size:1.3rem;margin-top:8px" aria-label="${l.rating} out of 5">${stars(l.rating)}</p>` : ''}${l?.review ? `<div class="box"><p>${esc(l.review)}</p></div>` : ''}${l ? `<button class="cta" data-a="log" data-id="${l.id}">Your rating and review</button>` : ''}<button class="cta alt" data-a="bk-start" data-id="${id}">Read it again</button>`
       : wish ? DS.buy(b) : `<button class="cta" data-a="bk-start" data-id="${id}">${b.page ? 'Pick it up again' : 'Start reading'}</button><button class="cta alt" data-a="bk-read" data-id="${id}">I've already read it</button>`}
@@ -100,7 +101,7 @@ ${f ? `<h2>Three things worth remembering</h2>${b.mem.some(x => x.trim()) ? b.me
   } find.n = 0;
   function shelf(x) { // where should it go?
     draft.pick = x; const h = B.have(x); if (h) return book(h.id);
-    show(`${nav()}<div class="body">${cov(x, 'hero')}<h2 id="sh" class="ttl c" style="margin:0">${esc(x.t)}</h2><p class="s c">${esc(who(x))}</p><button class="cta" data-a="bk-put" data-k="unread">I have it, not read yet</button><button class="cta alt" data-a="bk-put" data-k="reading">I'm reading it now</button><button class="cta alt" data-a="bk-put" data-k="finished">I've already read it</button><button class="cta alt" data-a="bk-put" data-k="want">I want to buy it</button></div>`);
+    show(`${nav()}<div class="body">${own(x)}${cov(x, 'hero')}<h2 id="sh" class="ttl c" style="margin:0">${esc(x.t)}</h2><p class="s c">${esc(who(x))}</p><button class="cta" data-a="bk-put" data-k="unread">I have it, not read yet</button><button class="cta alt" data-a="bk-put" data-k="reading">I'm reading it now</button><button class="cta alt" data-a="bk-put" data-k="finished">I've already read it</button><button class="cta alt" data-a="bk-put" data-k="want">I want to buy it</button></div>`);
   }
   function startSheet(id) {
     const b = S.books[id], cur = B.reading().filter(x => x.id !== id), again = b.st === 'finished', slot = (n, t, s) => `<button class="cta${n === (cur.some(x => x.slot === 1) ? 2 : 1) ? '' : ' alt'}" data-a="bk-start-go" data-id="${id}" data-k="${n}">${t}</button>${s ? `<p class="s c" style="margin-top:6px">${esc(s)}</p>` : ''}`, held = n => cur.find(x => x.slot === n);

@@ -34,6 +34,9 @@ export function draw(i, w = 100, h = 100) {
   if (m === 'thriller' || m === 'mystery') m = 'crime'; if (i.series === 'severance') m = 'severance'; if (i.id === 'f-the-platform-2019' || i.lib === 'f-the-platform-2019') m = 'platform';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${r(-100, -100, 300, 300, m === 'platform' ? '#5b6660' : m === 'severance' ? '#0e4b43' : pal[0])}${M[m](pal, n)}</svg>`;
 }
-export const art = i => i.k === 'book' ? Number.isInteger(i.c) ? `<img src="https://covers.openlibrary.org/b/id/${i.c}-M.jpg?default=false" alt="" loading="lazy" decoding="async" data-k="book" data-t="${esc(i.t)}">` : draw(i) : i.art && /^https:\/\/([a-z0-9-]+\.)?(mzstatic|ytimg)\.com\//.test(i.art) ? `<img src="${esc(i.art)}" alt="" loading="lazy" decoding="async" data-k="${esc(i.k)}" data-t="${esc(i.t)}">` : draw(i);
+// a picture fades in over its own colour the first time it loads, and is simply there after that
+const seen = new Set(), pic = (src, k, t) => `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" data-k="${esc(k)}" data-t="${esc(t)}"${seen.has(src) ? '' : ` class="wait" style="--tint:${P[hash(String(t)) % P.length][0]}"`}>`;
+export const art = i => i.k === 'book' ? Number.isInteger(i.c) ? pic(`https://covers.openlibrary.org/b/id/${i.c}-M.jpg?default=false`, 'book', i.t) : draw(i) : i.art && /^https:\/\/([a-z0-9-]+\.)?(mzstatic|ytimg)\.com\//.test(i.art) ? pic(i.art, i.k, i.t) : draw(i);
+globalThis.document?.addEventListener('load', e => { const x = e.target; if (x.tagName === 'IMG' && x.dataset.k) { seen.add(x.getAttribute('src')); if (x.classList.contains('wait')) x.className = 'came'; } }, true);
 // a cover that can't load (offline, or gone) is replaced by a drawing
 globalThis.document?.addEventListener('error', e => { const x = e.target; if (x.tagName === 'IMG' && x.dataset.k) { const s = document.createElement('span'); s.innerHTML = draw({ k: x.dataset.k, t: x.dataset.t }); x.replaceWith(s.firstChild); } }, true);

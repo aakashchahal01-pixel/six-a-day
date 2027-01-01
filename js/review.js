@@ -1,5 +1,6 @@
 // Turns the person's own answers into a short review. It only arranges and tidies; it never adds an opinion.
 import { draw } from './art.js';
+import { EMBER } from './mark.js';
 const Q = {
   film: [['feel', 'How did it leave you feeling?', 'Tense, amused, a bit broken'], ['friend', 'How would you sell it to a friend in one line?', 'One line is enough']],
   series: [['feel', 'How did it leave you feeling?', 'A few words'], ['friend', 'How would you sell it to a friend in one line?', 'One line is enough']],
@@ -34,5 +35,6 @@ export async function card(l) { // 1080 x 1350 picture made on the device, with 
   let y = wrap(l.t, 76, 920, 2, 700, 690, 1.08); x.fillStyle = soft; y = wrap(l.by || '', 38, 920, 1, 500, y + 10); x.fillStyle = on;
   if (l.rating) { x.fillStyle = '#ffc24b'; y = wrap(stars(l.rating), 58, 920, 1, 400, y + 22); x.fillStyle = on; }
   if (l.review) { const len = l.review.length, size = len < 140 ? 48 : len < 260 ? 40 : 34; wrap(l.review, size, 920, Math.floor((1290 - y - 36) / (size * 1.38)), 400, y + 36, 1.38); }
+  EMBER.forEach((e, n) => { const a = 944 + n * 8, t = 1258 + 18 * (1 - Math.abs(n - 3) / 3); x.fillStyle = e; x.beginPath(); x.moveTo(a, n < 3 ? t - 6 : t); x.lineTo(a + 7, n > 3 ? t - 6 : t); x.lineTo(a + 7, 1300); x.lineTo(a, 1300); x.fill(); });
   return new Promise(ok => c.toBlob(ok, 'image/png'));
 }

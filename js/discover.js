@@ -2,8 +2,9 @@
 import { S } from './store.js';
 import * as P from './plan.js'; import * as B from './books.js'; import * as G from './suggest.js';
 export function discover(ui, own) {
-  const { $, esc, ic, show, nav, act, close, render, toast, finishSheet } = ui, { cov, who, body, list, line, day } = own;
+  const { $, esc, ic, show, nav, act, close, render, toast, finishSheet } = ui, { cov, halo, who, body, list, line, day } = own;
   let at = null, q = '', turn = 0;
+  const TILE = ['#3d4a73', '#8a4a1f', '#6b3a62', '#9c3b3b', '#2f6158', '#7a3030', '#23587d', '#5a5226', '#343c8f', '#4a2338', '#55407f', '#a3481f'];
   const TAG = { unread: 'In your books', reading: 'You\'re reading it', finished: 'You\'ve read it', dropped: 'You dropped it', want: 'On your to-buy list', nope: 'Not for you' };
   const facts = x => [x.p ? x.p + ' pages' : '', x.d].filter(Boolean).join(' · ');
   const row = x => { const s = G.status(x); return `<button class="bk" data-a="ds-book" data-id="${x.id}">${cov(x)}<span><span class="nm">${esc(x.t)}</span><span class="s">${esc(who(x))}</span>${line(facts(x))}${s ? `<span class="tag${s === 'nope' ? ' off' : ''}">${TAG[s]}</span>` : ''}</span></button>`; };
@@ -17,7 +18,7 @@ export function discover(ui, own) {
     if (at) { const g = G.genre(at); return `${back}<h2 style="font-size:1.3rem">${esc(at)}</h2><p class="s">${g.n} books${g.known ? `, ${g.known} in your books` : ''}</p>${part('Start here', g.start)}${part('The other essentials', g.five)}${part('More worth your time', g.rest)}${part('Not for you', g.no)}`; }
     return `<div class="f" style="margin-top:16px"><label class="vh" for="dq">Search the library</label><input id="dq" type="search" autocomplete="off" enterkeyhint="search" value="${esc(q)}" placeholder="Title, author or topic"></div><div id="dres">${results()}</div>
 <button class="cont" data-a="ds-go" data-k="life"><span class="fan">${G.life().slice(0, 3).map(b => cov(b)).join('')}</span><span><span class="nm">If I could only read 25 books</span><span class="s">The short list</span></span>${ic('go')}</button>
-<h2>${S.bl.length} books in ${G.genres().length} genres</h2><div class="menu">${G.genres().map(g => { const n = G.genre(g); return `<button data-a="ds-go" data-k="${esc(g)}"><span>${esc(g)}</span><span class="s">${n.known ? `${n.known} of ` : ''}${n.n}</span></button>`; }).join('')}</div>`;
+<h2>${S.bl.length} books in ${G.genres().length} genres</h2><div class="menu tiles">${G.genres().map((g, i) => { const n = G.genre(g), top = n.start[0] || n.five[0] || n.rest[0]; return `<button data-a="ds-go" data-k="${esc(g)}" style="--t:${TILE[i % TILE.length]}"><span>${esc(g)}</span><span class="s">${n.known ? `${n.known} of ` : ''}${n.n}</span>${top ? cov(top) : ''}</button>`; }).join('')}</div>`;
   }
   const priceText = b => b.price ? `₹${b.price.n.toLocaleString('en-IN')} at ${b.price.shop}, checked ${day(b.price.d)}` : '';
   function buyPage() {
@@ -34,7 +35,7 @@ ${three.length ? '<button class="cta alt" data-a="ds-more">Show me three others<
   const extra = x => x?.tags?.length ? `<p class="s c">${esc(x.tags.join(' · '))}</p>` : '';
   function libBook(id) {
     const x = G.byId(id); if (!x) return close(); const h = B.have(x); if (h) return own.book(h.id); const no = G.nope()[id], b = (a, t, c = ' alt') => `<button class="cta${c}" data-a="${a}" data-id="${id}">${t}</button>`;
-    show(`${nav()}<div class="body">${cov(x, 'hero')}<h2 id="sh" class="ttl c" style="margin:0">${esc(x.t)}</h2><p class="s c">${esc(who(x))}</p><p class="s c">${esc([facts(x), x.g].filter(Boolean).join(' · '))}</p>${extra(x)}${x.start || x.e || x.life ? `<p class="tag c" style="margin-top:6px">${x.start ? 'Start here' : x.e ? 'One of the five essentials' : 'One of the 25'}</p>` : ''}
+    show(`${nav()}<div class="body">${halo(x)}${cov(x, 'hero')}<h2 id="sh" class="ttl c" style="margin:0">${esc(x.t)}</h2><p class="s c">${esc(who(x))}</p><p class="s c">${esc([facts(x), x.g].filter(Boolean).join(' · '))}</p>${extra(x)}${x.start || x.e || x.life ? `<p class="tag c" style="margin-top:6px">${x.start ? 'Start here' : x.e ? 'One of the five essentials' : 'One of the 25'}</p>` : ''}
 ${b('ds-want', 'Want to buy', '')}${b('ds-have', 'I own it')}${b('ds-read', 'Already read')}${no ? b('ds-back', 'Put it back in the list') : b('ds-nope', 'Not for me')}${about(x)}</div>`);
   }
   const buy = b => `<button class="cta" data-a="ds-got" data-id="${b.id}">I've got it now</button><button class="cta alt" data-a="bk-read" data-id="${b.id}">I've already read it</button><h2>Where to get it</h2><div class="menu">${G.shops(b).map(([n, u, s]) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer"><span>${n}</span><span class="s">${s || 'Search'}</span></a>`).join('')}</div>${b.y && b.y <= 1930 ? '<p class="s">A free copy may be an older translation.</p>' : ''}<div class="menu"><button data-a="ds-price" data-id="${b.id}"><span>${b.price ? 'Price' : 'Note a price'}</span><span class="s">${esc(priceText(b))}</span></button></div>`;
