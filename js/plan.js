@@ -63,12 +63,12 @@ export function candidates(k, date, len, near = []) {
   // an unfinished title can only come back after three weeks, and only once fresh spares have run out
   const now = today(), busy = planned(plus(now, -21)), old = planned(), res = reserved(), w = taste(), out = [];
   const nearTags = new Set(near.flatMap(i => i?.tags || []));
-  for (const i of Object.values(S.lib.items)) {
+  for (const i of [...Object.values(S.lib.items), ...Object.values(S.recs).filter(r => r.top)]) {
     if (i.k !== k || busy.has(i.id) || kv().no.includes(i.id) || isSeen(i) || !hasService(i)) continue;
     let s = (i.tags || []).reduce((a, t) => a + Math.max(-2, Math.min(2, w[t] || 0)), 0) / Math.max(1, i.tags?.length || 1);
     s -= Math.abs((i.min || len || 0) - (len || i.min || 0)) / (k === 'film' ? 45 : 25);
     s -= (kv().skips[i.id] || 0) * 3; if (res.has(i.id)) s -= 50; if (old.has(i.id)) s -= 30;
-    s -= (i.tags || []).filter(t => nearTags.has(t)).length * 0.15;
+    s -= (i.tags || []).filter(t => nearTags.has(t)).length * 0.15; if (i.top) s += 1; // chosen for them with Claude
     out.push([s, i]);
   }
   return out.sort((a, b) => b[0] - a[0] || (a[1].id < b[1].id ? -1 : 1)).map(x => x[1]);
