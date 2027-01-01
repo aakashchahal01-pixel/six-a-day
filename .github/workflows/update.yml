@@ -1,0 +1,34 @@
+# Goes online as .github/workflows/update.yml. Free on a public project.
+name: New picks
+on:
+  schedule:
+    - cron: '23 1 * * 1,4' # Monday and Thursday, about 6:53 in the morning in India
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: new-picks
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Find and check new picks
+        run: node job/update.mjs .
+      - name: Save them
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add library/new.json
+          git commit -m "New picks"
+          git pull --rebase --autostash
+          git push
+      - name: Republish the page # GitHub doesn't do this by itself after a job saves something
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+        env:
+          GH_TOKEN: ${{ github.token }}
