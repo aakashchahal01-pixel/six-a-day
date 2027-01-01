@@ -1,0 +1,282 @@
+{
+ "Kendrick Lamar": {
+  "id": 368183298,
+  "g": "Hip-Hop/Rap"
+ },
+ "J. Cole": {
+  "id": 73705833,
+  "g": "Hip-Hop/Rap"
+ },
+ "Seedhe Maut": {
+  "id": 1233336608,
+  "g": "Hip-Hop"
+ },
+ "KR$NA": {
+  "id": 1462405977,
+  "g": "Hip-Hop/Rap"
+ },
+ "DIVINE": {
+  "id": 1086309021,
+  "g": "Hip-Hop/Rap"
+ },
+ "Prabh Deep": {
+  "id": 992745608,
+  "g": "Hip-Hop"
+ },
+ "Hanumankind": {
+  "id": 1458932353,
+  "g": "Hip-Hop/Rap"
+ },
+ "Raftaar": {
+  "id": 574786227,
+  "g": "Indian Pop"
+ },
+ "Clipse": {
+  "id": 627567,
+  "g": "Hip-Hop/Rap"
+ },
+ "Little Simz": {
+  "id": 627674564,
+  "g": "Hip-Hop/Rap"
+ },
+ "JID": {
+  "id": 282841404,
+  "g": "Hip-Hop/Rap"
+ },
+ "Freddie Gibbs": {
+  "id": 302166615,
+  "g": "Hip-Hop/Rap"
+ },
+ "Denzel Curry": {
+  "id": 631440154,
+  "g": "Hip-Hop/Rap"
+ },
+ "Vince Staples": {
+  "id": 566639154,
+  "g": "Hip-Hop/Rap"
+ },
+ "Earl Sweatshirt": {
+  "id": 445693504,
+  "g": "Hip-Hop/Rap"
+ },
+ "Nas": {
+  "id": 35307,
+  "g": "Hip-Hop/Rap"
+ },
+ "Run The Jewels": {
+  "id": 732932144,
+  "g": "Hip-Hop/Rap"
+ },
+ "Danny Brown": {
+  "id": 217291005,
+  "g": "Hip-Hop/Rap"
+ },
+ "A$AP Rocky": {
+  "id": 481488005,
+  "g": "Hip-Hop/Rap"
+ },
+ "billy woods": {
+  "id": 18117504,
+  "g": "Hip-Hop/Rap"
+ },
+ "Dave": {
+  "id": 1093500131,
+  "g": "Hip-Hop/Rap"
+ },
+ "Loyle Carner": {
+  "id": 978678884,
+  "g": "Hip-Hop/Rap"
+ },
+ "Noname": {
+  "id": 1145617465,
+  "g": "Hip-Hop/Rap"
+ },
+ "Rapsody": {
+  "id": 6283845,
+  "g": "Hip-Hop/Rap"
+ },
+ "MIKE": {
+  "id": 1253023714,
+  "g": "Hip-Hop/Rap"
+ },
+ "Lupe Fiasco": {
+  "id": 2851441,
+  "g": "Hip-Hop/Rap"
+ },
+ "Common": {
+  "id": 64490,
+  "g": "Hip-Hop/Rap"
+ },
+ "Radiohead": {
+  "id": 657515,
+  "g": "Alternative"
+ },
+ "Fontaines D.C.": {
+  "id": 1341828470,
+  "g": "Alternative"
+ },
+ "IDLES": {
+  "id": 538474829,
+  "g": "Alternative"
+ },
+ "Big Thief": {
+  "id": 1083255351,
+  "g": "Alternative"
+ },
+ "Bon Iver": {
+  "id": 273428126,
+  "g": "Alternative"
+ },
+ "Sufjan Stevens": {
+  "id": 4273404,
+  "g": "Alternative"
+ },
+ "Beyoncé": {
+  "id": 1419227,
+  "g": "Pop"
+ },
+ "SZA": {
+  "id": 605800394,
+  "g": "R&B/Soul"
+ },
+ "Solange": {
+  "id": 927803,
+  "g": "R&B/Soul"
+ },
+ "Frank Ocean": {
+  "id": 442122051,
+  "g": "Pop"
+ },
+ "Kali Uchis": {
+  "id": 894731301,
+  "g": "R&B/Soul"
+ },
+ "ROSALÍA": {
+  "id": 313845115,
+  "g": "Pop"
+ },
+ "Bad Bunny": {
+  "id": 1126808565,
+  "g": "Latin Urban"
+ },
+ "Burna Boy": {
+  "id": 591899010,
+  "g": "Afro-fusion"
+ },
+ "Tems": {
+  "id": 1413909060,
+  "g": "Alté"
+ },
+ "Tinariwen": {
+  "id": 7420812,
+  "g": "Worldwide"
+ },
+ "Mdou Moctar": {
+  "id": 552742374,
+  "g": "Rock"
+ },
+ "Kamasi Washington": {
+  "id": 154076564,
+  "g": "Jazz"
+ },
+ "Makaya McCraven": {
+  "id": 321718536,
+  "g": "Jazz"
+ },
+ "Nala Sinephro": {
+  "id": 1558952230,
+  "g": "Jazz"
+ },
+ "Khruangbin": {
+  "id": 478520598,
+  "g": "Alternative"
+ },
+ "Floating Points": {
+  "id": 311514259,
+  "g": "Electronic"
+ },
+ "Four Tet": {
+  "id": 35888604,
+  "g": "Electronic"
+ },
+ "Jamie xx": {
+  "id": 405563985,
+  "g": "Electronic"
+ },
+ "Björk": {
+  "id": 295015,
+  "g": "Electronic"
+ },
+ "FKA twigs": {
+  "id": 679661890,
+  "g": "Electronic"
+ },
+ "James Blake": {
+  "id": 59504818,
+  "g": "Electronic"
+ },
+ "Charli xcx": {
+  "id": 432942256,
+  "g": "Pop"
+ },
+ "Billie Eilish": {
+  "id": 1065981054,
+  "g": "Alternative"
+ },
+ "Lana Del Rey": {
+  "id": 464296584,
+  "g": "Alternative"
+ },
+ "Fiona Apple": {
+  "id": 466131,
+  "g": "Rock"
+ },
+ "Mitski": {
+  "id": 497546276,
+  "g": "Alternative"
+ },
+ "Anoushka Shankar": {
+  "id": 14825884,
+  "g": "Worldwide"
+ },
+ "Arooj Aftab": {
+  "id": 630043995,
+  "g": "Worldwide"
+ },
+ "Prateek Kuhad": {
+  "id": 453523728,
+  "g": "Singer/Songwriter"
+ },
+ "The Local Train": {
+  "id": 1039335606,
+  "g": "Rock"
+ },
+ "Peter Cat Recording Co.": {
+  "id": 526977614,
+  "g": "Alternative"
+ },
+ "Ali Sethi": {
+  "id": 1455678037,
+  "g": "Worldwide"
+ },
+ "A.R. Rahman": {
+  "id": 3249567,
+  "g": "Tamil"
+ },
+ "Nick Cave & The Bad Seeds": {
+  "id": 1698460,
+  "g": "Alternative"
+ },
+ "Tame Impala": {
+  "id": 290242959,
+  "g": "Alternative"
+ },
+ "Gorillaz": {
+  "id": 567072,
+  "g": "Alternative"
+ },
+ "LCD Soundsystem": {
+  "id": 29525428,
+  "g": "Electronic"
+ }
+}
