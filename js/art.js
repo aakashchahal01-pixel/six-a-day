@@ -21,14 +21,19 @@ const M = {
   severance: () => r(0, 0, 100, 100, '#0e4b43') + p('M0 66 50 42l50 24v34H0z', '#16705f') + p('M49 14a22 22 0 0 0 0 44z', '#f2f6ee') + p('M53 14a22 22 0 0 1 0 44z', '#8fc7b5') + p('M26 80h21V64H34q-8 3-8 16zm27 0h21q0-13-8-16H53z', '#092e2a'),
   platform: () => { let s = ''; ['#5b6660', '#4b5650', '#3d4742', '#303935', '#242c29', '#1a211e', '#0c100e'].forEach((x, i) => { const w = 100 * .74 ** i; s += r(50 - w / 2, 50 - w / 2, w, w, x) + p(`M${50 - w / 2} ${50 + w / 2}h${w}l${-w * .13} ${-w * .13}h${-w * .74}z`, '#000', 'opacity=".22"'); }); return s + p('M26 66h48l8 7H18z', '#d8342c') + p('M18 73h64v3H18z', '#8e1a16') + `<ellipse cx="42" cy="69" rx="6" ry="1.7" fill="#f2d9a0"/><ellipse cx="60" cy="70" rx="7" ry="1.9" fill="#fff1d0"/>`; }
 };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
+function jacket(i, pal) { // a plain printed cover with the title, for books whose real cover isn't available
+  const lines = []; for (const w of String(i.t).split(/\s+/)) { const l = lines.at(-1); if (l && (l + ' ' + w).length <= 11) lines[lines.length - 1] = l + ' ' + w; else lines.push(w); }
+  const show = lines.slice(0, 5).map(x => x.length > 13 ? x.slice(0, 12) + '…' : x), y = 75 - (show.length - 1) * 7;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${r(0, 0, 100, 150, pal[2]) + r(0, 0, 7, 150, pal[0]) + r(18, 18, 24, 3, pal[1]) + r(18, 129, 64, 1.5, pal[1])}${show.map((x, n) => `<text x="18" y="${y + n * 14}" fill="${pal[3]}" font-family="-apple-system,Segoe UI,sans-serif" font-weight="700" font-size="11">${esc(x)}</text>`).join('')}</svg>`;
+}
 const ORDER = ['mind', 'horror', 'scifi', 'romance', 'anim', 'comedy', 'crime', 'thriller', 'mystery', 'doc', 'india', 'classic', 'world'];
 export function draw(i, w = 100, h = 100) {
-  const n = hash(i.series || i.t), pal = P[n % P.length];
-  let m = i.k === 'article' ? 'article' : i.k === 'album' || i.k === 'podcast' ? 'record' : i.k === 'video' ? 'play' : ORDER.find(t => i.tags?.includes(t)) || 'drama';
+  const n = hash(i.series || i.t), pal = P[n % P.length]; if (i.k === 'book' && w === 100) return jacket(i, pal);
+  let m = i.k === 'article' || i.k === 'book' ? 'article' : i.k === 'album' || i.k === 'podcast' ? 'record' : i.k === 'video' ? 'play' : ORDER.find(t => i.tags?.includes(t)) || 'drama';
   if (m === 'thriller' || m === 'mystery') m = 'crime'; if (i.series === 'severance') m = 'severance'; if (i.id === 'f-the-platform-2019' || i.lib === 'f-the-platform-2019') m = 'platform';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${r(-100, -100, 300, 300, m === 'platform' ? '#5b6660' : m === 'severance' ? '#0e4b43' : pal[0])}${M[m](pal, n)}</svg>`;
 }
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
-export const art = i => i.art && /^https:\/\/([a-z0-9-]+\.)?(mzstatic|ytimg)\.com\//.test(i.art) ? `<img src="${esc(i.art)}" alt="" loading="lazy" decoding="async" data-k="${esc(i.k)}" data-t="${esc(i.t)}">` : draw(i);
+export const art = i => i.k === 'book' ? Number.isInteger(i.c) ? `<img src="https://covers.openlibrary.org/b/id/${i.c}-M.jpg?default=false" alt="" loading="lazy" decoding="async" data-k="book" data-t="${esc(i.t)}">` : draw(i) : i.art && /^https:\/\/([a-z0-9-]+\.)?(mzstatic|ytimg)\.com\//.test(i.art) ? `<img src="${esc(i.art)}" alt="" loading="lazy" decoding="async" data-k="${esc(i.k)}" data-t="${esc(i.t)}">` : draw(i);
 // a cover that can't load (offline, or gone) is replaced by a drawing
 globalThis.document?.addEventListener('error', e => { const x = e.target; if (x.tagName === 'IMG' && x.dataset.k) { const s = document.createElement('span'); s.innerHTML = draw({ k: x.dataset.k, t: x.dataset.t }); x.replaceWith(s.firstChild); } }, true);

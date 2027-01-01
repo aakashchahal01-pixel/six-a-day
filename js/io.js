@@ -1,6 +1,7 @@
 // Backup, restore, spreadsheet, Letterboxd in and out. Everything happens on the device.
 import { S, SCHEMA, copy, put, commit, snapshot } from './store.js';
 import { logs, norm, today, uid, defaults, ensure } from './plan.js';
+import { valid, merge, repair, all } from './books.js';
 
 export async function give(name, text, type) { // share sheet on iPhone, download elsewhere
   const f = text instanceof Blob ? new File([text], name, { type }) : new File([text], name, { type });
@@ -20,16 +21,20 @@ export function readBackup(text) {
   if (b.schema > SCHEMA) throw Error('That backup is from a newer version. Update the app first.');
   for (const [id, l] of Object.entries(b.log)) if (l?.id !== id || !l.t || !l.k || (l.date && !day(l.date)) || (l.rating != null && !(l.rating >= 0.5 && l.rating <= 5))) throw Error('One entry in that backup is damaged, so nothing was changed.');
   for (const [d, x] of Object.entries(b.days)) if (!day(d) || !Array.isArray(x?.picks)) throw Error('One day in that backup is damaged, so nothing was changed.');
+  if (b.books !== undefined && !obj(b.books)) throw Error('The books in that backup are damaged, so nothing was changed.');
+  for (const [id, x] of Object.entries(b.books || {})) if (x?.id !== id || !valid(x)) throw Error('One book in that backup is damaged, so nothing was changed.');
   return b;
 }
 export async function restore(b, mode) {
   await snapshot('Before restoring a backup');
   const old = copy();
   try {
-    if (mode === 'replace') put({ kv: b.kv, log: b.log, days: b.days, recs: b.recs });
+    if (mode === 'replace') put({ kv: b.kv, log: b.log, days: b.days, recs: b.recs, books: b.books });
     else {
       const libs = new Map(logs().filter(l => l.lib).map(l => [l.lib, l]));
+      const ids = merge(b.books || {}); for (const l of Object.values(b.log)) if (l.book) l.book = ids[l.book] || l.book;
       for (const l of Object.values(b.log)) {
+        if (l.book && !S.log[l.id] && logs().some(x => x.book === l.book && x.date === l.date)) continue;
         const mine = S.log[l.id] || (l.lib && libs.get(l.lib));
         if (!mine) S.log[l.id] = l;
         else if ((l.updated || '') > (mine.updated || '')) { delete S.log[mine.id]; S.log[l.id] = l; }
@@ -39,12 +44,12 @@ export async function restore(b, mode) {
       S.kv.taste = { ...b.kv.taste, ...S.kv.taste }; S.kv.no = [...new Set([...(S.kv.no || []), ...(b.kv.no || [])])];
       if (b.kv.settings?.setup) S.kv.settings.setup = true;
     }
-    defaults(); tidyPasted(); ensure(); await commit();
+    defaults(); repair(); tidyPasted(); ensure(); await commit();
   } catch (e) { put(old); await commit().catch(() => {}); throw e; }
 }
 
 const cell = v => { v = v == null ? '' : String(v); if (/^[=+\-@\t]/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-export const sheet = () => '\ufeff' + [['Date', 'Kind', 'Title', 'By', 'Year', 'Minutes', 'Status', 'Rating', 'Review', 'Notes', 'Recommended by', 'Link'], ...logs().sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1).map(l => [l.date, l.k, l.t, l.by, l.y, l.min, l.status === 'seen' ? 'Seen before' : 'Finished', l.rating, l.review, Object.values(l.answers || {}).filter(Boolean).join(' | '), l.from, l.url])].map(r => r.map(cell).join(',')).join('\r\n');
+export const sheet = () => '\ufeff' + [['Date', 'Kind', 'Title', 'By', 'Year', 'Minutes', 'Status', 'Rating', 'Review', 'Notes', 'Recommended by', 'Link'], ...logs().sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1).map(l => [l.date, l.k, l.t, l.by, l.y, l.min, l.status === 'seen' ? 'Seen before' : 'Finished', l.rating, l.review, Object.values(l.answers || {}).filter(Boolean).join(' | '), l.from, l.url]), ...all().filter(b => b.st !== 'finished').map(b => ['', 'book', b.t, b.by, b.y, '', { unread: 'Not read yet', reading: `Reading, page ${b.page}${b.p ? ' of ' + b.p : ''}`, dropped: 'Dropped' }[b.st], '', '', b.notes.map(n => (n.p ? 'p. ' + n.p + ': ' : '') + n.t).join(' | '), '', ''])].map(r => r.map(cell).join(',')).join('\r\n');
 
 // Letterboxd wants quotes inside a quoted field escaped with a backslash.
 const lb = v => { v = v == null ? '' : String(v).replace(/\r\n?/g, '\n'); return /[",\n\\]/.test(v) ? '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"' : v; };

@@ -1,4 +1,6 @@
 import { S, open, commit, copy, put, file, snapshot } from './store.js';
+import * as Bk from './books.js';
+import { books } from './bookview.js';
 import * as P from './plan.js';
 import * as L from './library.js';
 import * as IO from './io.js';
@@ -7,10 +9,10 @@ import * as R from './review.js';
 
 const $ = s => document.querySelector(s), app = $('#app'), tabs = $('#tabs'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
-const KN = { film: 'Film', episode: 'Episode', series: 'Series', video: 'Video', article: 'Article', album: 'Album', podcast: 'Podcast' };
+const KN = { film: 'Film', episode: 'Episode', series: 'Series', video: 'Video', article: 'Article', album: 'Album', podcast: 'Podcast', book: 'Book' };
 const WHEN = { film: 'Evening', episode: 'Evening', video: 'Short break', article: 'Quiet minutes', album: 'Gym or run', podcast: 'Meals or travel' };
 const VERB = { film: 'Watch', episode: 'Watch', video: 'Watch', article: 'Read', album: 'Play', podcast: 'Listen' };
-const I = { swap: '<path d="M4 9h14l-4-4M20 15H6l4 4"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/>', ring: '<circle cx="12" cy="12" r="9.2"/>', ok: '<circle cx="12" cy="12" r="9.2" fill="currentColor"/><path d="m7.8 12.3 2.9 2.9 5.6-6" stroke="var(--card)" stroke-width="2.2"/>', go: '<path d="m9 5 7 7-7 7"/>', today: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', week: '<path d="M5 6h14M5 12h14M5 18h9"/>', add: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', library: '<path d="M5 4v16M10 4v16M14.5 5l4.5 14.5"/>', me: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20q1-6 7.5-6t7.5 6"/>' };
+const I = { swap: '<path d="M4 9h14l-4-4M20 15H6l4 4"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/>', ring: '<circle cx="12" cy="12" r="9.2"/>', ok: '<circle cx="12" cy="12" r="9.2" fill="currentColor"/><path d="m7.8 12.3 2.9 2.9 5.6-6" stroke="var(--card)" stroke-width="2.2"/>', go: '<path d="m9 5 7 7-7 7"/>', today: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', week: '<path d="M5 6h14M5 12h14M5 18h9"/>', books: '<path d="M12 6.5C10 5 7 4.5 3.5 5v13.5c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500V20"/>', add: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', library: '<path d="M5 4v16M10 4v16M14.5 5l4.5 14.5"/>', me: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20q1-6 7.5-6t7.5 6"/>' };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const hm = m => (!m ? '0 min' : m < 60 ? m + ' min' : `${Math.floor(m / 60)} h${m % 60 ? ' ' + m % 60 + ' min' : ''}`).replace(/ /g, '\u00a0');
 const fmt = (d, o) => P.asDate(d).toLocaleDateString('en-IN', o);
@@ -28,10 +30,10 @@ function act(fn, msg) { // every change made this way can be undone in one tap
   const before = copy(), r = fn(); const text = typeof msg === 'function' ? msg(r) : msg;
   save(text, text && (() => { put(before); save('Undone'); render(); })); render(); return r;
 }
-let toastT; const hush = () => { if (toastEl.matches(':popover-open')) toastEl.hidePopover(); }; // a message never sits on top of a form
+let toastT, toastAt = 0; const hush = () => { if (toastEl.matches(':popover-open')) toastEl.hidePopover(); }; // a message never sits on top of a form
 document.addEventListener('focusin', e => { if (e.target.matches('input,textarea,select')) hush(); });
 function toast(text, btn, fn) {
-  clearTimeout(toastT); if (toastEl.matches(':popover-open')) toastEl.hidePopover();
+  clearTimeout(toastT); toastAt = Date.now(); if (toastEl.matches(':popover-open')) toastEl.hidePopover();
   toastEl.innerHTML = `<span>${esc(text)}</span>${btn ? `<button data-a="toast">${esc(btn)}</button>` : ''}`; undoState = fn;
   toastEl.showPopover(); toastT = setTimeout(() => toastEl.hidePopover(), btn ? 7000 : 3200);
 }
@@ -50,12 +52,12 @@ const row = (d, p) => { const i = P.item(p.id), l = P.logFor(p.id); return `<li 
 // ---- Today ----
 function todayView() {
   const d = P.today(), day = S.days[d], pause = S.kv.pause;
-  const notes = noteCards(d);
+  const notes = (!newWorker && BK.recallNote(d)) || noteCards(d);
   if (pause) return `<div class="head"><div><p class="s">${long(d)}</p><h1>Paused</h1></div></div>${notes}<div class="empty">${ic('today')}<p><b>Take your time</b></p><p class="s">Nothing piles up while you're away, and your streak is safe.${pause.until ? ' Your plan restarts on ' + short(P.plus(pause.until, 1)) + '.' : ''}</p></div><button class="cta" data-a="resume">Resume today</button>${doneList(d)}`;
   if (!day) return `<h1>Today</h1><div class="empty">${ic('today')}<p><b>Your plan starts on 1 January</b></p></div>`;
-  const ps = P.shown(day), left = ps.filter(p => !P.logFor(p.id)), t = P.total(left), must = ps.find(p => p.k === day.must) || ps[0], others = ps.filter(p => p !== must), n = ps.length - left.length;
-  const time = left.length ? [t.eye ? hm(t.eye) + ' to watch and read' : '', t.ear ? hm(t.ear) + ' to hear' : ''].filter(Boolean).join(', ') : 'All done. Go and tell someone about it.';
-  return `<div class="head"><div><p class="s">${long(d)}</p><h1>Today</h1></div><button class="pill" data-a="busy" data-d="${d}" aria-pressed="${day.mode === 'busy'}">Busy day</button></div><p class="s" style="margin-top:4px">${time}${n && left.length ? `. ${n} of ${ps.length} done` : ''}</p>${notes}${must ? mustCard(d, must) : ''}${others.length ? `<h2>${day.mode === 'busy' ? 'Also finished' : 'When you have time'}</h2><ul class="list">${others.map(p => row(d, p)).join('')}</ul>` : day.mode === 'busy' ? '<p class="s c" style="margin-top:18px">That\'s all for a busy day. The rest is off your list.</p>' : ''}${extra(d, ps)}`;
+  const ps = P.shown(day), left = ps.filter(p => !P.logFor(p.id)), t = P.total(left), must = ps.find(p => p.k === day.must) || ps[0], others = ps.filter(p => p !== must), n = ps.length - left.length, eye = t.eye, rd = BK.showing(d) ? Bk.left(d) : 0; t.eye += rd;
+  const time = left.length || rd ? !left.length ? `Just your reading left, ${hm(rd)}` : [t.eye ? hm(t.eye) + ' to watch and read' : '', t.ear ? hm(t.ear) + ' to hear' : ''].filter(Boolean).join(', ') : 'All done. Go and tell someone about it.';
+  return `<div class="head"><div><p class="s">${long(d)}</p><h1>Today</h1></div><button class="pill" data-a="busy" data-d="${d}" aria-pressed="${day.mode === 'busy'}">Busy day</button></div><p class="s" style="margin-top:4px">${time}${n && left.length ? `. ${n} of ${ps.length} done` : ''}</p>${BK.card(d, eye)}${notes}${must ? mustCard(d, must) : ''}${others.length ? `<h2>${day.mode === 'busy' ? 'Also finished' : 'When you have time'}</h2><ul class="list">${others.map(p => row(d, p)).join('')}</ul>` : day.mode === 'busy' ? '<p class="s c" style="margin-top:18px">That\'s all for a busy day. The rest is off your list.</p>' : ''}${extra(d, ps)}`;
 }
 const loggedOn = (d, ps = []) => P.logs().filter(l => l.date === d && l.status === 'done' && !ps.some(p => p.id === l.lib)).sort((a, b) => a.created < b.created ? -1 : 1);
 const extra = (d, ps) => { const e = loggedOn(d, ps); return e.length ? `<h2>Also logged today</h2><div class="list">${e.map(logRow).join('')}</div>` : ''; };
@@ -74,7 +76,7 @@ function dayCard(d, open) {
   const day = S.days[d]; if (!day) return '';
   const ps = P.shown(day), must = ps.find(p => p.k === day.must) || ps[0], i = must && P.item(must.id), t = P.total(ps), dn = ps.filter(p => P.logFor(p.id)).length;
   if (day.mode === 'paused' && !ps.length) return `<div class="day"><div class="in"><b>${short(d)}</b><p class="s">Paused</p></div></div>`;
-  return `<details class="day" data-day="${d}"${open ? ' open' : ''}><summary>${i ? `<span class="mini art">${art(i)}</span>` : ''}<span><span class="s">${dayName(d)}, ${fmt(d, { day: 'numeric', month: 'short' })}${day.mode === 'busy' ? ' · Busy' : ''}</span><span class="nm">${esc(i ? i.t : 'Nothing planned')}</span><span class="s">${d < P.today() ? `${dn} of ${ps.length} done` : [t.eye ? hm(t.eye) + ' to see' : '', t.ear ? hm(t.ear) + ' to hear' : ''].filter(Boolean).join(', ')}</span></span>${ic('go')}</summary><ul>${ps.map(p => { const x = P.item(p.id), l = P.logFor(p.id); return `<li class="${l ? 'done' : ''}"><button data-a="about" data-d="${d}" data-k="${p.k}"><span class="s">${KN[p.k]} · ${hm(x.min)}${x.series ? ' · ' + esc(x.by.split(',')[0]) : ''}${p.k === day.must ? ' · Must-do' : ''}</span><span class="nm">${esc(x.t)}</span></button>${l || p.k === 'episode' ? '' : `<button class="ic" data-a="swap" data-d="${d}" data-k="${p.k}" aria-label="Swap ${esc(x.t)}">${ic('swap')}</button>`}<button class="ic chk" data-a="done" data-d="${d}" data-k="${p.k}" aria-label="${l ? 'Finished' : 'Mark finished'}: ${esc(x.t)}">${ic(l ? 'ok' : 'ring')}</button></li>`; }).join('')}</ul></details>`;
+  return `<details class="day" data-day="${d}"${open ? ' open' : ''}><summary>${i ? `<span class="mini art">${art(i)}</span>` : ''}<span><span class="s">${dayName(d)}, ${fmt(d, { day: 'numeric', month: 'short' })}${day.mode === 'busy' ? ' · Busy' : ''}</span><span class="nm">${esc(i ? i.t : day.must === 'book' ? 'Just reading' : 'Nothing planned')}</span><span class="s">${d < P.today() ? `${dn} of ${ps.length} done` : [t.eye ? hm(t.eye) + ' to see' : '', t.ear ? hm(t.ear) + ' to hear' : ''].filter(Boolean).join(', ')}</span></span>${ic('go')}</summary><ul>${ps.map(p => { const x = P.item(p.id), l = P.logFor(p.id); return `<li class="${l ? 'done' : ''}"><button data-a="about" data-d="${d}" data-k="${p.k}"><span class="s">${KN[p.k]} · ${hm(x.min)}${x.series ? ' · ' + esc(x.by.split(',')[0]) : ''}${p.k === day.must ? ' · Must-do' : ''}</span><span class="nm">${esc(x.t)}</span></button>${l || p.k === 'episode' ? '' : `<button class="ic" data-a="swap" data-d="${d}" data-k="${p.k}" aria-label="Swap ${esc(x.t)}">${ic('swap')}</button>`}<button class="ic chk" data-a="done" data-d="${d}" data-k="${p.k}" aria-label="${l ? 'Finished' : 'Mark finished'}: ${esc(x.t)}">${ic(l ? 'ok' : 'ring')}</button></li>`; }).join('')}</ul></details>`;
 }
 let openDays = new Set();
 function weekView() {
@@ -89,14 +91,14 @@ function weekView() {
 const opt = (v, t, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
 function addView() {
   const a = addDraft, tip = addMode === 'tip', tips = Object.values(S.recs).filter(r => !P.logFor(r.id) && !S.kv.no.includes(r.id)).sort((x, y) => x.created < y.created ? 1 : -1);
-  return `<h1>Add</h1><div class="kinds" style="margin:14px 0 4px" role="group" aria-label="What are you adding?"><button data-a="addmode" data-k="log" aria-pressed="${!tip}">I finished something</button><button data-a="addmode" data-k="tip" aria-pressed="${tip}">A friend's tip</button></div>
+  return `<h1>Add</h1><div class="kinds" style="margin:14px 0 4px" role="group" aria-label="What are you adding?"><button data-a="addmode" data-k="log" aria-pressed="${addMode === 'log'}">I finished something</button><button data-a="addmode" data-k="tip" aria-pressed="${tip}">A friend's tip</button><button data-a="addmode" data-k="book" aria-pressed="${addMode === 'book'}">A book</button></div>${addMode === 'book' ? BK.addPage() : `
 <form id="addform" novalidate><div class="f"><label for="a-t">Title</label><input id="a-t" name="t" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(a.t)}" list="titles" placeholder="${tip ? 'What did they recommend?' : 'What did you finish?'}"><datalist id="titles">${Object.values(S.lib.items).filter(i => i.k !== 'episode').map(i => `<option value="${esc(i.t)}">`).join('')}</datalist></div>
 <div class="f"><span class="lab" id="kl">Kind</span><div class="kinds" role="group" aria-labelledby="kl">${['film', 'series', 'album', 'podcast', 'video', 'article'].map(k => `<button type="button" data-a="addkind" data-k="${k}" aria-pressed="${(a.k || 'film') === k}">${KN[k]}</button>`).join('')}</div></div>
 ${tip ? `<div class="f"><label for="a-f">Who told you?</label><input id="a-f" name="from" autocomplete="off" autocapitalize="words" value="${esc(a.from)}" placeholder="Their name"></div><div class="f"><label for="a-u">Link, if you have one</label><input id="a-u" name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" value="${esc(a.url)}" placeholder="https://"></div><div class="f"><label for="a-d">When?</label><select id="a-d" name="day">${opt('', 'Save it for later', a.day || '')}${futureDays().map(d => opt(d, short(d), a.day)).join('')}</select></div>`
       : `<div class="f"><label for="a-d">When did you finish it?</label><input id="a-d" name="date" type="date" max="${P.today()}" value="${esc(a.date || P.today())}"></div>`}
 <div class="f"><label for="a-b">${{ film: 'Year or director', album: 'Artist', podcast: 'Show' }[a.k || 'film'] || 'Who made it'}, if you like</label><input id="a-b" name="by" autocomplete="off" value="${esc(a.by)}"></div>
 <p id="adderr" class="warn" role="alert"></p><button class="cta" type="submit">${tip ? 'Save the tip' : 'Save it'}</button></form>
-${tips.length ? `<h2>Tips from friends</h2><div class="list">${tips.map(r => { const d = P.dates().find(x => x >= P.today() && S.days[x].picks.some(p => p.id === r.id)); return `<button class="log" data-a="tip" data-id="${r.id}"><span class="thumb art">${art(r)}</span><span><span class="nm">${esc(r.t)}</span><span class="s">${KN[r.k]}${r.from ? ', from ' + esc(r.from) : ''}${d ? ' · ' + short(d) : ''}</span></span></button>`; }).join('')}</div>` : ''}`;
+${tips.length ? `<h2>Tips from friends</h2><div class="list">${tips.map(r => { const d = P.dates().find(x => x >= P.today() && S.days[x].picks.some(p => p.id === r.id)); return `<button class="log" data-a="tip" data-id="${r.id}"><span class="thumb art">${art(r)}</span><span><span class="nm">${esc(r.t)}</span><span class="s">${KN[r.k]}${r.from ? ', from ' + esc(r.from) : ''}${d ? ' · ' + short(d) : ''}</span></span></button>`; }).join('')}</div>` : ''}`}`;
 }
 const futureDays = () => P.dates().filter(d => d >= P.today() && S.days[d].mode !== 'paused').slice(0, 14);
 function submitAdd() {
@@ -121,22 +123,22 @@ function replaceSeen() { // a title seen earlier must not stay in the plan. Thin
 
 // ---- Library (simple for now) ----
 const logRow = l => `<button class="log" data-a="log" data-id="${l.id}"><span class="thumb art">${art(l)}</span><span><span class="nm">${esc(l.t)}</span><span class="s">${KN[l.k]}${l.date ? ' · ' + short(l.date) : ' · Seen before'}${l.rating ? ' · <span aria-label="' + l.rating + ' out of 5">' + R.stars(l.rating) + '</span>' : ''}</span></span></button>`;
-const found = () => P.logs().filter(l => !filter || P.norm(l.t + l.by + (l.review || '') + (l.from || '')).includes(P.norm(filter))).sort((a, b) => ((b.date || '') + b.created) < ((a.date || '') + a.created) ? -1 : 1);
-const results = () => { const f = found(); return f.length ? `<div class="list">${f.slice(0, 200).map(logRow).join('')}</div>${f.length > 200 ? `<p class="s c" style="margin-top:12px">Showing the latest 200 of ${f.length}. Search to find the rest.</p>` : ''}` : `<div class="empty">${ic('library')}<p><b>Nothing matches</b></p><p class="s">Try part of a title or a name.</p></div>`; };
+const found = () => P.logs().filter(l => !filter || P.norm(l.t + l.by + (l.review || '') + (l.from || '') + (S.books[l.book] ? S.books[l.book].notes.map(n => n.t).join(' ') + S.books[l.book].mem.join(' ') : '')).includes(P.norm(filter))).sort((a, b) => ((b.date || '') + b.created) < ((a.date || '') + a.created) ? -1 : 1);
+const results = () => { const f = found(), b = filter ? BK.hits(filter) : [], bs = b.length ? `<h2>In your books</h2><div class="list">${b.map(x => BK.row(x)).join('')}</div>` : ''; return bs && !f.length ? bs : bs + (f.length ? `<div class="list">${f.slice(0, 200).map(logRow).join('')}</div>${f.length > 200 ? `<p class="s c" style="margin-top:12px">Showing the latest 200 of ${f.length}. Search to find the rest.</p>` : ''}` : `<div class="empty">${ic('library')}<p><b>Nothing matches</b></p><p class="s">Try part of a title or a name.</p></div>`); };
 function libraryView() {
-  if (!P.logs().length) return `<h1>Library</h1><div class="empty">${ic('library')}<p><b>Your history starts with one tick</b></p><p class="s">Finish something on Today, or add what you've seen before.</p></div><button class="cta" data-a="tab" data-k="add">Add something</button>`;
+  if (!P.logs().length && !Bk.all().length) return `<h1>Library</h1><div class="empty">${ic('library')}<p><b>Your history starts with one tick</b></p><p class="s">Finish something on Today, or add what you've seen before.</p></div><button class="cta" data-a="tab" data-k="add">Add something</button>`;
   return `<h1>Library</h1><div class="f"><label class="vh" for="find">Search your history</label><input id="find" type="search" value="${esc(filter)}" placeholder="Search titles and notes"></div><div id="res">${results()}</div>`;
 }
 
 // ---- Me ----
 function meView() {
-  const n = P.logs().filter(l => l.status === 'done').length, st = P.streak(), s = S.kv.settings, i = S.libInfo;
-  return `<h1>Me</h1><p class="s" style="margin-top:4px">${n} finished${st ? ` · ${st}-day streak` : ''}</p>
+  const n = P.logs().filter(l => l.status === 'done').length, st = P.streak(), pg = Bk.pagesRead(), s = S.kv.settings, i = S.libInfo;
+  return `<h1>Me</h1><p class="s" style="margin-top:4px">${n} finished${st ? ` · ${st}-day streak` : ''}${pg ? ` · ${pg} ${pg === 1 ? 'page' : 'pages'} read` : ''}</p>
 <h2>Keep it safe</h2><p class="s">Your history is only on this device. Deleting the app icon can erase it, so save a backup each week.</p><div class="menu"><button data-a="backup"><span>Back up now</span><span class="s">${S.kv.lastBackup ? short(P.iso(new Date(S.kv.lastBackup))) : 'Never'}</span></button><button data-a="restore">Restore a backup</button><button data-a="snaps">Undo a restore</button><button data-a="sheet-out">Export a spreadsheet</button></div>
 <h2>Letterboxd</h2><div class="menu"><button data-a="lb-in">Import your export file</button><button data-a="lb-out">Export films for Letterboxd</button></div>
 <h2>Your picks</h2><div class="menu"><button data-a="setup">Taste and services</button><button data-a="paste">Paste titles you've seen</button><button data-a="kinds"><span>What to plan each day</span><span class="s">${s.kinds.length} of 6</span></button>${S.kv.pause ? '<button data-a="resume">Resume my plan</button>' : '<button data-a="pause">Pause for a while</button>'}</div>
 <h2>About</h2><div class="menu"><button data-a="check"><span>Check for new picks</span><span class="s">Updated ${short(i.updated)}</span></button></div>
-<p class="src">Nothing you log leaves this device unless you share it. Series details from <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA</a>. Film facts from <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a>. Album and podcast details and covers from Apple. Video pictures from YouTube.</p>`;
+<p class="src">Nothing you log leaves this device unless you share it. When you add a book, its title and author are looked up in Open Library. Series details from <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA</a>. Film facts from <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a>. Book details and covers from <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a>. Album and podcast details and covers from Apple. Video pictures from YouTube.</p>`;
 }
 
 // ---- first opening ----
@@ -152,7 +154,7 @@ function setupView() {
 
 // ---- sheets ----
 function show(html, onclose) {
-  sheet.innerHTML = html; view = onclose || null; if (!sheet.open) { sheet.showModal(); sheet.focus(); if (toastEl.matches(':popover-open')) { toastEl.hidePopover(); toastEl.showPopover(); } }
+  sheet.innerHTML = html; view = onclose || null; if (!sheet.open) { sheet.showModal(); sheet.focus(); if (toastEl.matches(':popover-open')) { toastEl.hidePopover(); if (Date.now() - toastAt < 800) toastEl.showPopover(); } }
   sheet.querySelector('.body')?.scrollTo(0, 0); grow();
 }
 const close = () => sheet.open && sheet.close();
@@ -187,10 +189,10 @@ function write(id) {
 ${film ? `<button class="cta" data-a="to-lb" data-id="${id}">Copy and open Letterboxd</button>` : `<button class="cta" data-a="card" data-id="${id}">Make a share card</button>`}
 <div class="menu">${any ? `<button data-a="again" data-id="${id}">Arrange it another way</button>` : ''}${any || l.review ? `<button data-a="polish" data-id="${id}">Copy a prompt for Claude</button>` : ''}${film ? `<button data-a="card" data-id="${id}">Make a share card</button>` : `<button data-a="copy" data-id="${id}">Copy the review</button>`}</div></div>`);
 }
-function after(id) { const l = S.log[id], i = P.item(l.lib); if (!i?.next) return close(); show(`${nav(`<button data-a="${R.reviewable(l) ? 'write' : 'finish'}" data-id="${id}">Back</button>`, '<button data-a="close">Done</button>')}<div class="body"><h2 id="sh" class="ttl" style="margin:0">${esc(l.t)}</h2>${remember(i)}<button class="cta" data-a="close">Done</button></div>`); }
+function after(id) { const l = S.log[id], i = P.item(l.lib); if (S.books[l.book]) return BK.mem(l.book); if (!i?.next) return close(); show(`${nav(`<button data-a="${R.reviewable(l) ? 'write' : 'finish'}" data-id="${id}">Back</button>`, '<button data-a="close">Done</button>')}<div class="body"><h2 id="sh" class="ttl" style="margin:0">${esc(l.t)}</h2>${remember(i)}<button class="cta" data-a="close">Done</button></div>`); }
 function logSheet(id) {
   const l = S.log[id], i = P.item(l?.lib); if (!l) return close(); const ans = R.questions(withAsk(l)).filter(([k]) => l.answers?.[k]);
-  show(`${nav()}<div class="body"><div class="poster art${l.art ? ' sq' : ''}">${art(l)}</div><h2 id="sh" class="ttl c" style="margin:0">${esc(l.t)}</h2><p class="s c">${esc([KN[l.k], l.by, l.from ? 'from ' + l.from : ''].filter(Boolean).join(' · '))}</p>${starsHTML(l)}${l.review ? `<div class="box"><p>${esc(l.review)}</p></div>` : ''}${ans.map(([k, q]) => `<div class="box"><h3>${esc(q)}</h3><p>${esc(l.answers[k])}</p></div>`).join('')}<div class="f"><label for="ld">Finished on</label><input id="ld" type="date" max="${P.today()}" data-date="${id}" value="${esc(l.date)}"></div><div class="menu"><button data-a="finish" data-id="${id}">${ans.length ? 'Edit your answers' : 'Answer the questions'}</button>${R.reviewable(l) ? `<button data-a="write" data-id="${id}">${l.review ? 'Edit or share the review' : 'Write a review'}</button>` : ''}<button class="red" data-a="unlog" data-id="${id}">Remove from history</button></div>${i?.next ? remember(i) : ''}</div>`);
+  show(`${nav()}<div class="body"><div class="poster art${l.art ? ' sq' : ''}">${art(l)}</div><h2 id="sh" class="ttl c" style="margin:0">${esc(l.t)}</h2><p class="s c">${esc([KN[l.k], l.by, l.from ? 'from ' + l.from : ''].filter(Boolean).join(' · '))}</p>${starsHTML(l)}${l.review ? `<div class="box"><p>${esc(l.review)}</p></div>` : ''}${ans.map(([k, q]) => `<div class="box"><h3>${esc(q)}</h3><p>${esc(l.answers[k])}</p></div>`).join('')}<div class="f"><label for="ld">Finished on</label><input id="ld" type="date" max="${P.today()}" data-date="${id}" value="${esc(l.date)}"></div><div class="menu">${S.books[l.book] ? `<button data-a="book" data-id="${l.book}">Notes and book details</button>` : ''}<button data-a="finish" data-id="${id}">${ans.length ? 'Edit your answers' : 'Answer the questions'}</button>${R.reviewable(l) ? `<button data-a="write" data-id="${id}">${l.review ? 'Edit or share the review' : 'Write a review'}</button>` : ''}<button class="red" data-a="unlog" data-id="${id}">Remove from history</button></div>${i?.next ? remember(i) : ''}</div>`);
 }
 const ask = (title, text, buttons) => show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 8px">${esc(title)}</h2><p>${esc(text)}</p>${buttons}</div>`);
 async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch { const x = document.createElement('textarea'); x.value = t; (sheet.open ? sheet : document.body).append(x); x.select(); const ok = document.execCommand('copy'); x.remove(); return ok; } }
@@ -207,7 +209,7 @@ const A = {
   'finish-setup': async () => { S.kv.settings.setup = true; S.kv.redo = false; S.kv.firstUse ??= new Date().toISOString(); refit(); tab = 'today'; step = 0; navigator.storage?.persist?.().catch(() => {}); await save(); render(true); },
   about: e => about(e.d, e.k), log: e => logSheet(e.id), finish: e => finish(e.id), write: e => write(e.id), after: e => after(e.id),
   done: e => { const p = S.days[e.d]?.picks.find(x => x.k === e.k), i = P.item(p?.id), l = P.logFor(p?.id); if (!i) return; if (l) return logSheet(l.id); const n = P.addLog(i, e.d < P.today() ? e.d : P.today()); save(); finish(n.id); },
-  unlog: e => { const l = S.log[e.id]; if (!l) return; close(); act(() => { delete S.log[e.id]; P.relay(); }, 'Removed from history'); },
+  unlog: e => { const l = S.log[e.id]; if (!l) return; close(); act(() => { delete S.log[e.id]; if (l.book) Bk.unfinish(l); P.relay(); }, 'Removed from history'); },
   rate: e => { const l = S.log[e.id], n = +e.k; l.rating = l.rating === n ? null : n; l.updated = new Date().toISOString(); save(); const s = sheet.querySelector('.stars'), t = document.createElement('div'); t.innerHTML = starsHTML(l); s.replaceWith(t.firstChild); sheet.querySelector(`[data-a=rate][data-k="${n}"]`)?.focus(); },
   swap: e => { const was = P.item(S.days[e.d].picks.find(p => p.k === e.k)?.id), n = P.candidates(e.k, e.d, was?.min)[0]; if (!n) return toast('Nothing left to swap it with yet.'); close(); act(() => P.swap(e.d, e.k, 'swap'), `Swapped for ${n.t}`); },
   seen: e => { close(); act(() => P.swap(e.d, e.k, 'seen'), 'Logged as seen'); }, no: e => { close(); act(() => P.swap(e.d, e.k, 'no'), 'Got it. Fewer like that.'); },
@@ -215,13 +217,13 @@ const A = {
   must: e => { close(); act(() => { S.days[e.d].must = e.k; }, 'Must-do changed'); },
   move: e => show(`${nav(`<button data-a="about" data-d="${e.d}" data-k="${e.k}">Back</button>`)}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">Move to which day?</h2><p class="s">It trades places with that day's ${KN[e.k].toLowerCase()}.</p><div class="menu">${futureDays().filter(d => d !== e.d && !P.logFor(S.days[d].picks.find(p => p.k === e.k)?.id)).map(d => `<button data-a="move-to" data-d="${e.d}" data-k="${e.k}" data-id="${d}"><span>${short(d)}</span><span class="s">${esc(P.item(S.days[d].picks.find(p => p.k === e.k)?.id)?.t || 'Free')}</span></button>`).join('')}</div></div>`),
   'move-to': e => { close(); act(() => P.move(e.d, e.k, e.id), `Moved to ${short(e.id)}`); },
-  busy: e => { const day = S.days[e.d]; if (day.mode === 'busy') return act(() => P.busy(e.d), 'Back to the full day'); const ps = P.shown(day).filter(p => !P.logFor(p.id)).sort((a, b) => P.item(a.id).min - P.item(b.id).min); if (!ps.length) return toast('You\'ve finished everything already.'); show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">Keep just one</h2><p class="s">The rest leaves today. Nothing carries over, and your streak is safe.</p><div class="menu">${ps.map(p => `<button data-a="busy-set" data-d="${e.d}" data-k="${p.k}"><span>${esc(P.item(p.id).t)}<br><span class="s">${KN[p.k]}${p.k === day.must ? ', your must-do' : ''}</span></span><span class="s">${hm(P.item(p.id).min)}</span></button>`).join('')}</div></div>`); },
+  busy: e => { const day = S.days[e.d]; if (day.mode === 'busy') return act(() => P.busy(e.d), 'Back to the full day'); const ps = P.shown(day).filter(p => !P.logFor(p.id)).sort((a, b) => P.item(a.id).min - P.item(b.id).min); const mb = Bk.left(e.d) ? Bk.reading()[0] : null; if (!ps.length && !mb) return toast('You\'ve finished everything already.'); show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">Keep just one</h2><p class="s">The rest leaves today. Nothing carries over, and your streak is safe.</p><div class="menu">${ps.map(p => `<button data-a="busy-set" data-d="${e.d}" data-k="${p.k}"><span>${esc(P.item(p.id).t)}<br><span class="s">${KN[p.k]}${p.k === day.must ? ', your must-do' : ''}</span></span><span class="s">${hm(P.item(p.id).min)}</span></button>`).join('')}${mb ? `<button data-a="busy-set" data-d="${e.d}" data-k="book"><span>${esc(mb.t)}<br><span class="s">Your book</span></span><span class="s">${hm(Bk.left(e.d))}</span></button>` : ''}</div></div>`); },
   'busy-set': e => { close(); act(() => P.busy(e.d, e.k), 'Busy day on'); },
   pause: () => show(`${nav()}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">Pause your plan</h2><p class="s">For travel, exams or illness. Your picks wait and nothing piles up.</p><div class="f"><label for="pu">Back on, if you know</label><input id="pu" type="date" min="${P.plus(P.today(), 1)}"></div><button class="cta" data-a="pause-go">Pause now</button></div>`),
   'pause-go': () => { const v = $('#pu').value, back = v > P.today() ? P.plus(v, -1) : null; close(); act(() => P.pause(P.today(), back), 'Paused'); },
   resume: () => act(() => P.resume(), 'Welcome back'),
   pace: e => act(() => { S.kv.paceAsked = P.today(); if (e.k) S.kv.settings.kinds = e.k.split(','); }, e.k ? 'Lighter plan on' : ''),
-  addmode: e => { keep(); addMode = e.k; render(); }, addkind: e => { keep(); addDraft.k = e.k; render(); },
+  addmode: e => { keep(); if (e.k === 'book') BK.reset(); addMode = e.k; render(); }, addkind: e => { keep(); addDraft.k = e.k; render(); },
   tip: e => { const r = S.recs[e.id]; show(`${nav()}<div class="body"><div class="poster art">${art(r)}</div><h2 id="sh" class="ttl c" style="margin:0">${esc(r.t)}</h2><p class="s c">${esc([KN[r.k], r.by, r.from ? 'from ' + r.from : ''].filter(Boolean).join(' · '))}</p>${link(r.url) ? openLink(r, 'cta', 'Open') : ''}<button class="cta alt" data-a="tip-done" data-id="${r.id}">I finished it</button><h2>Put it on a day</h2><p class="s">It takes the ${KN[r.k === 'series' ? 'film' : r.k].toLowerCase()} slot. What was there goes back in the pile.</p><div class="menu">${futureDays().map(d => `<button data-a="tip-day" data-id="${r.id}" data-d="${d}">${short(d)}</button>`).join('')}<button class="red" data-a="tip-del" data-id="${r.id}">Delete this tip</button></div></div>`); },
   'tip-done': e => { const n = P.addLog(S.recs[e.id], P.today()); save(); finish(n.id); }, 'tip-day': e => { close(); act(() => P.place(e.id, e.d), ok => ok ? `Planned for ${short(e.d)}` : 'That slot is already finished'); },
   'tip-del': e => { close(); act(() => { for (const x of Object.values(S.days)) for (const p of [...x.picks]) if (p.id === e.id) { const n = P.candidates(p.k, x.date, 60)[0]; if (n) p.id = n.id; else x.picks = x.picks.filter(q => q !== p); } delete S.recs[e.id]; }, 'Tip deleted'); },
@@ -246,6 +248,8 @@ const A = {
   check: async () => { if (!navigator.onLine) return toast('You\'re offline. Your current picks still work.'); try { const r = await L.update(); await save(); render(); toast(r === 'new' ? 'New picks are in' : 'You have the latest picks'); } catch { toast('The new picks didn\'t pass the check, so I kept the old ones.'); } },
   reload: () => { newWorker?.postMessage('go'); }
 };
+const BK = books({ $, esc, ic, show, nav, act, save, toast, render, close, chooseFile, short, hm, sheet, stars: R.stars, finishSheet: finish, onBooks: () => tab === 'books', go: t => { tab = t; hush(); render(true); } });
+Object.assign(A, BK.A);
 const pickBackup = () => chooseFile('.json,application/json', async f => { const b = IO.readBackup(await f.text()); pending = b; const n = Object.keys(b.log).length, mine = P.logs().length; ask('Restore this backup?', `Made on ${new Date(b.exported).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}, with ${n} ${n === 1 ? 'entry' : 'entries'}. ${mine ? `You have ${mine} here now. I'll keep a safety copy first.` : ''}`, `${mine ? '<button class="cta" data-a="restore-go" data-k="merge">Add to what I have</button><button class="cta alt" data-a="restore-go" data-k="replace">Replace everything here</button>' : '<button class="cta" data-a="restore-go" data-k="replace">Restore it</button>'}`); });
 function refit() { // after taste or services change: future picks they have seen, or can't get, are replaced
   if (!Object.keys(S.days).length) { P.ensure(); return; }
@@ -260,7 +264,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('submit', e => { e.preventDefault(); keep(); submitAdd(); });
 document.addEventListener('input', e => {
-  const t = e.target, D = t.dataset;
+  const t = e.target, D = t.dataset; if (BK.input(t)) return grow();
   if (D.q) { const l = S.log[D.id]; l.answers[D.q] = t.value; l.updated = new Date().toISOString(); save(); grow(); }
   else if (D.rev) { const l = S.log[D.rev]; l.review = t.value; l.updated = new Date().toISOString(); save(); grow(); }
   else if (t.id === 'find') { filter = t.value; $('#res').innerHTML = results(); }
@@ -278,8 +282,8 @@ document.addEventListener('toggle', e => { const d = e.target.dataset?.day; if (
 function render(top) {
   const setup = !S.kv.settings?.setup || S.kv.redo, y = scrollY;
   tabs.hidden = setup;
-  app.innerHTML = setup ? setupView() : { today: todayView, week: weekView, add: addView, library: libraryView, me: meView }[tab]();
-  if (!setup) tabs.innerHTML = [['today', 'Today'], ['week', 'Week'], ['add', 'Add'], ['library', 'Library'], ['me', 'Me']].map(([k, n]) => `<button data-a="tab" data-k="${k}"${tab === k ? ' aria-current="page"' : ''}>${ic(k)}<span>${n}</span></button>`).join('');
+  app.innerHTML = setup ? setupView() : { today: todayView, week: weekView, books: BK.view, add: addView, library: libraryView, me: meView }[tab]();
+  if (!setup) tabs.innerHTML = [['today', 'Today'], ['week', 'Week'], ['books', 'Books'], ['add', 'Add'], ['library', 'Library'], ['me', 'Me']].map(([k, n]) => `<button data-a="tab" data-k="${k}"${tab === k ? ' aria-current="page"' : ''}>${ic(k)}<span>${n}</span></button>`).join('');
   if (top === true) { scrollTo(0, 0); app.focus({ preventScroll: true }); } else scrollTo(0, y);
 }
 async function newDay() { // midnight, or coming back after a while
@@ -296,7 +300,7 @@ async function quiet() { // at most one silent check an hour, never while a shee
 async function start() {
   try { await open(); } catch (e) { app.innerHTML = `<div class="empty"><p><b>Your saved history couldn't be opened</b></p><p class="s">It hasn't been deleted. Close the app fully and open it again. Private browsing can also cause this.</p></div><button class="cta" onclick="location.reload()">Try again</button>`; app.querySelector('button').onclick = () => location.reload(); return; }
   try { await L.load(); } catch (e) { app.innerHTML = `<div class="empty"><p><b>The picks couldn't be opened</b></p><p class="s">Your history is safe. Connect to the internet once and try again.</p></div><button class="cta">Try again</button>`; app.querySelector('button').onclick = () => location.reload(); return; }
-  P.defaults(); if (IO.tidyPasted() && S.kv.settings.setup) replaceSeen(); if (S.kv.settings.setup) P.ensure(); S.kv.redo = false; await save(); render(true); quiet();
+  S.bl = await fetch('library/books.json').then(r => r.json()).catch(() => []); P.defaults(); Bk.repair(); if (IO.tidyPasted() && S.kv.settings.setup) replaceSeen(); if (S.kv.settings.setup) P.ensure(); S.kv.redo = false; await save(); render(true); quiet(); BK.work();
 }
 start();
 

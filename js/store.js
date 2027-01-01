@@ -1,15 +1,15 @@
 // Personal data. Lives only in this browser's IndexedDB and is never sent anywhere.
 // S holds everything in memory; commit() writes only the records that changed, in one transaction.
-const DB = 'six-a-day', STORES = ['kv', 'log', 'days', 'recs'];
-export const S = { kv: {}, log: {}, days: {}, recs: {}, lib: null };
-export const SCHEMA = 1;
+const DB = 'six-a-day', STORES = ['kv', 'log', 'days', 'recs', 'books'];
+export const S = { kv: {}, log: {}, days: {}, recs: {}, books: {}, lib: null, bl: [] };
+export const SCHEMA = 2; // 2 added books. Backups from 1 still open
 let db, saved = new Map(), chain = Promise.resolve();
 
 const wrap = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 
 export async function open() {
   db = await new Promise((ok, no) => {
-    const r = indexedDB.open(DB, 1);
+    const r = indexedDB.open(DB, 2); // 2 only adds the books store; nothing existing is touched
     r.onupgradeneeded = () => { for (const s of [...STORES, 'files']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s); };
     r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('blocked'));
   });
@@ -19,7 +19,7 @@ export async function open() {
     const st = t.objectStore(s), [k, v] = await Promise.all([wrap(st.getAllKeys()), wrap(st.getAll())]);
     k.forEach((key, i) => { S[s][key] = v[i]; saved.set(s + '/' + key, JSON.stringify(v[i])); });
   }
-  S.kv.schema ??= SCHEMA;
+  S.kv.schema = SCHEMA;
 }
 
 export function commit() {
@@ -45,8 +45,8 @@ export function commit() {
   chain = run.catch(() => {}); return run;
 }
 
-export const copy = () => JSON.parse(JSON.stringify({ kv: S.kv, log: S.log, days: S.days, recs: S.recs }));
-export const put = c => { for (const s of STORES) S[s] = c[s]; };
+export const copy = () => JSON.parse(JSON.stringify({ kv: S.kv, log: S.log, days: S.days, recs: S.recs, books: S.books }));
+export const put = c => { for (const s of STORES) if (c[s]) S[s] = c[s]; }; // a copy from before books leaves the books alone
 
 // Larger blobs that are not part of the backup: the downloaded library and safety snapshots.
 export const file = {

@@ -158,7 +158,7 @@ export function place(id, d) { // puts a friend's tip on a day; the pick it repl
   return true;
 }
 export function drop(series) { kv().dropped.push(series); relay(); }
-export function busy(d, k) { const x = S.days[d]; if (k) { x.mode = 'busy'; x.must = k; } else x.mode = 'normal'; }
+export function busy(d, k) { const x = S.days[d]; if (k) { x.mode = 'busy'; x.must = k; } else { x.mode = 'normal'; if (x.must === 'book') x.must = x.picks[0]?.k; } }
 export function pause(now = today(), until = null) {
   const queue = [];
   for (const d of dates()) if (d >= now) {
@@ -189,7 +189,7 @@ export function addLog(i, date, status = 'done', extra = {}) {
   l.updated = l.created; S.log[l.id] = l; if (i.series) relay(); return l;
 }
 export function streak(now = today()) {
-  const active = new Set(logs().filter(l => l.date && l.status === 'done').map(l => l.date));
+  const active = new Set([...logs().filter(l => l.date && l.status === 'done').map(l => l.date), ...Object.values(S.books || {}).flatMap(b => b.reads.map(r => r.d))]);
   let n = active.has(now) ? 1 : 0, first = [...active].sort()[0];
   if (!first) return 0;
   for (let d = plus(now, -1); d >= first; d = plus(d, -1)) {

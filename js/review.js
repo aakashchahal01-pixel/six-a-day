@@ -3,6 +3,7 @@ import { draw } from './art.js';
 const Q = {
   film: [['feel', 'How did it leave you feeling?', 'Tense, amused, a bit broken'], ['friend', 'How would you sell it to a friend in one line?', 'One line is enough']],
   series: [['feel', 'How did it leave you feeling?', 'A few words'], ['friend', 'How would you sell it to a friend in one line?', 'One line is enough']],
+  book: [['feel', 'How did it leave you feeling, or thinking?', 'A few words'], ['friend', 'How would you sell it to a friend in one line?', 'One line is enough']],
   episode: [['feel', 'What are you suspicious of now?', 'A theory, even a bad one']],
   album: [['feel', 'Which track do you want to replay, and why?', 'Name one'], ['friend', 'Where does this album belong?', 'Gym, night drive, headphones']],
   podcast: [['friend', 'What will you repeat to someone?', 'One thing worth telling']],
@@ -11,7 +12,7 @@ const Q = {
 };
 export const questions = l => [['own', l.ask || (l.k === 'film' ? 'Which moment is still in your head?' : 'What stayed with you?'), l.k === 'film' ? 'A scene, a face, a line' : 'A few words'], ...(Q[l.k] || Q.video)];
 const tidy = s => { s = (s || '').replace(/\s+/g, ' ').trim(); if (!s) return ''; s = s[0].toLocaleUpperCase() + s.slice(1); return /[.!?…"')\]\p{Emoji_Presentation}]$/u.test(s) ? s : s + '.'; };
-export const reviewable = l => ['film', 'series', 'album'].includes(l.k);
+export const reviewable = l => ['film', 'series', 'album', 'book'].includes(l.k);
 export function draft(l, turn = 0) {
   const a = l.answers || {}, one = tidy(a.friend), own = tidy(a.own), feel = tidy(a.feel);
   // the first question is often about the story, so its answer only leads when it is all there is
