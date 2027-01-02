@@ -23,7 +23,7 @@ h2{font-size:1.26rem;font-weight:700;letter-spacing:-.02em;margin:34px 0 10px}
 .art svg,.art img{width:100%;height:100%;display:block;object-fit:cover}
 .in{padding:16px}.ttl{font-size:1.42rem;font-weight:700;letter-spacing:-.015em;line-height:1.15;text-align:left}
 .why{font-size:.9rem;margin-top:8px}.warn{color:var(--warn);font-size:.8rem;margin-top:8px}
-.acts{display:flex;align-items:center;gap:4px;margin-top:12px}
+.acts{display:flex;align-items:center;gap:4px;margin-top:12px}.eps{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.eps p{flex:1 0 100%}.eps .pill{flex:1 1 auto;white-space:normal;padding:7px 16px}.eps .pill .s{display:block;font-weight:500}.row .eps{padding-bottom:14px}h2.old{font-size:1rem;color:var(--s)}
 .open{flex:1;min-height:50px;border-radius:25px;background:var(--btn);color:var(--btnt);font-weight:600;text-decoration:none;display:flex;align-items:center;justify-content:center;padding:6px 12px;text-align:center}
 .ic{width:44px;height:44px;display:grid;place-items:center;flex:none;border-radius:22px;color:var(--ink)}
 .ic:active,.menu button:active,.menu a:active{background:var(--fill)}
