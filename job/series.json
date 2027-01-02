@@ -1,181 +1,5 @@
 [
  {
-  "id": 81584,
-  "t": "Black Warrant",
-  "at": "Netflix",
-  "tags": [
-   "crime",
-   "india"
-  ],
-  "warn": "Violence, prison life",
-  "why": "A soft-spoken young jailer learns how a famous prison really runs."
- },
- {
-  "id": 41428,
-  "t": "The Queen's Gambit",
-  "at": "Netflix",
-  "tags": [
-   "drama"
-  ],
-  "warn": "Drug and alcohol addiction",
-  "why": "An orphan finds chess, and chess finds her weak spots. Tense without a single gun."
- },
- {
-  "id": 51127,
-  "t": "Scam 1992: The Harshad Mehta Story",
-  "at": "SonyLIV",
-  "tags": [
-   "money",
-   "india",
-   "business"
-  ],
-  "warn": "Strong language",
-  "why": "A salesman learns how the stock market really works, and bends it."
- },
- {
-  "id": 53147,
-  "t": "Black Bird",
-  "at": "Apple TV",
-  "tags": [
-   "crime",
-   "psych"
-  ],
-  "warn": "Crimes against children discussed",
-  "why": "A prisoner can walk free if he gets another man to talk. Mostly two people in a room."
- },
- {
-  "id": 47014,
-  "t": "Panchayat",
-  "at": "Prime Video",
-  "tags": [
-   "comedy",
-   "india"
-  ],
-  "warn": "",
-  "why": "A city graduate takes a village job he doesn't want. Small, warm and very funny."
- },
- {
-  "id": 10822,
-  "t": "MINDHUNTER",
-  "at": "Netflix",
-  "tags": [
-   "crime",
-   "psych"
-  ],
-  "warn": "Violent crimes discussed in detail",
-  "why": "Two agents interview killers to learn how they think. The talking is the thrill."
- },
- {
-  "id": 47606,
-  "t": "Paatal Lok",
-  "at": "Prime Video",
-  "tags": [
-   "crime",
-   "india"
-  ],
-  "warn": "Strong violence, caste violence",
-  "why": "A tired policeman gets a big case, and the city opens up underneath him."
- },
- {
-  "id": 51112,
-  "t": "Blue Eye Samurai",
-  "at": "Netflix",
-  "tags": [
-   "anim",
-   "action"
-  ],
-  "warn": "Bloody violence, sexual scenes",
-  "why": "A revenge story where every frame could hang on a wall."
- },
- {
-  "id": 41322,
-  "t": "Delhi Crime",
-  "at": "Netflix",
-  "tags": [
-   "crime",
-   "india"
-  ],
-  "warn": "A real sexual assault case",
-  "why": "A police team, a terrible case, and no glamour at all."
- },
- {
-  "id": 45039,
-  "t": "Slow Horses",
-  "at": "Apple TV",
-  "tags": [
-   "thriller",
-   "comedy"
-  ],
-  "warn": "Violence, strong language",
-  "why": "The spies nobody wanted, led by the rudest man in London."
- },
- {
-  "id": 18197,
-  "t": "Sacred Games",
-  "at": "Netflix",
-  "tags": [
-   "crime",
-   "india"
-  ],
-  "warn": "Strong violence, sexual scenes",
-  "why": "A phone call gives a policeman twenty-five days to save his city."
- },
- {
-  "id": 29191,
-  "t": "The Haunting of Hill House",
-  "at": "Netflix",
-  "tags": [
-   "horror",
-   "psych"
-  ],
-  "warn": "Suicide, frightening scenes",
-  "why": "A family drama with ghosts in it, and grief is the worst of them."
- },
- {
-  "id": 43728,
-  "t": "The Family Man",
-  "at": "Prime Video",
-  "tags": [
-   "thriller",
-   "india"
-  ],
-  "warn": "Violence, strong language",
-  "why": "He can stop an attack, but he can't get home for dinner."
- },
- {
-  "id": 41375,
-  "t": "Pachinko",
-  "at": "Apple TV",
-  "tags": [
-   "history",
-   "world"
-  ],
-  "warn": "Sexual violence, war",
-  "why": "Four generations of one family, carried across a sea."
- },
- {
-  "id": 65856,
-  "t": "Trial by Fire",
-  "at": "Netflix",
-  "tags": [
-   "drama",
-   "india"
-  ],
-  "warn": "Death of children, grief",
-  "why": "Two parents take on everyone responsible for a fire."
- },
- {
-  "id": 44042,
-  "t": "Ripley",
-  "at": "Netflix",
-  "tags": [
-   "crime",
-   "psych"
-  ],
-  "warn": "Violence",
-  "why": "A con man in slow, gorgeous black and white."
- },
- {
   "id": 60326,
   "t": "Rocket Boys",
   "at": "SonyLIV",
@@ -186,17 +10,6 @@
   ],
   "warn": "",
   "why": "Two scientists, one new country, and a lot to build."
- },
- {
-  "id": 30202,
-  "t": "When They See Us",
-  "at": "Netflix",
-  "tags": [
-   "drama",
-   "crime"
-  ],
-  "warn": "Abuse, racism, wrongful prison",
-  "why": "Five boys are blamed for a crime. Very hard, and worth it."
  },
  {
   "id": 67945,
@@ -211,50 +24,6 @@
   "why": "The birth of a film industry, and the lies it was built on."
  },
  {
-  "id": 43687,
-  "t": "Squid Game",
-  "at": "Netflix",
-  "tags": [
-   "thriller",
-   "world"
-  ],
-  "warn": "Graphic violence, suicide",
-  "why": "Children's games with a terrible price for losing."
- },
- {
-  "id": 34526,
-  "t": "Unbelievable",
-  "at": "Netflix",
-  "tags": [
-   "crime",
-   "drama"
-  ],
-  "warn": "Sexual assault",
-  "why": "Two detectives listen to someone nobody else believed."
- },
- {
-  "id": 55138,
-  "t": "Arcane: League of Legends",
-  "at": "Netflix",
-  "tags": [
-   "anim",
-   "action"
-  ],
-  "warn": "Violence",
-  "why": "Two sisters on opposite sides of a divided city. You needn't know the game."
- },
- {
-  "id": 35097,
-  "t": "Wild Wild Country",
-  "at": "Netflix",
-  "tags": [
-   "doc",
-   "culture"
-  ],
-  "warn": "Strong language, nudity",
-  "why": "A guru, a small American town, and a feud you won't believe."
- },
- {
   "id": 40329,
   "t": "Love, Death & Robots",
   "at": "Netflix",
@@ -264,39 +33,6 @@
   ],
   "warn": "Graphic violence, sexual scenes",
   "why": "Short, strange science fiction. Different every time."
- },
- {
-  "id": 50194,
-  "t": "D.P.",
-  "at": "Netflix",
-  "tags": [
-   "drama",
-   "world"
-  ],
-  "warn": "Bullying, abuse, suicide",
-  "why": "Soldiers who hunt deserters start asking why they ran."
- },
- {
-  "id": 305,
-  "t": "Black Mirror",
-  "at": "Netflix",
-  "tags": [
-   "scifi",
-   "mind"
-  ],
-  "warn": "Disturbing themes, violence",
-  "why": "One bad idea from the future per episode. You'll look at your phone differently."
- },
- {
-  "id": 14657,
-  "t": "Maniac",
-  "at": "Netflix",
-  "tags": [
-   "mind",
-   "scifi"
-  ],
-  "warn": "Strong language, mental illness",
-  "why": "Two strangers share a drug trial, and then their dreams."
  },
  {
   "id": 2705,
@@ -310,17 +46,6 @@
   "why": "How one man's business became a war."
  },
  {
-  "id": 38052,
-  "t": "Silo",
-  "at": "Apple TV",
-  "tags": [
-   "scifi",
-   "mystery"
-  ],
-  "warn": "Violence, suicide",
-  "why": "Ten thousand people live underground, and nobody may ask why."
- },
- {
   "id": 3594,
   "t": "The Crown",
   "at": "Netflix",
@@ -330,28 +55,6 @@
   ],
   "warn": "",
   "why": "Power, seen from the most uncomfortable chair in the room."
- },
- {
-  "id": 13634,
-  "t": "Godless",
-  "at": "Netflix",
-  "tags": [
-   "drama",
-   "action"
-  ],
-  "warn": "Bloody violence",
-  "why": "A western in a town with almost no men left."
- },
- {
-  "id": 7989,
-  "t": "Making a Murderer",
-  "at": "Netflix",
-  "tags": [
-   "doc",
-   "crime"
-  ],
-  "warn": "A real murder case",
-  "why": "A real case that changes shape every time you feel sure."
  },
  {
   "id": 44458,
