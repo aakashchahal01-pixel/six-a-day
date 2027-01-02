@@ -42,7 +42,8 @@ export function isSeen(i) {
   const ys = seen().get(i.k + norm(i.t));
   return !!ys && ys.some(y => !y || !i.y || Math.abs(y - i.y) <= 1);
 }
-const hasService = i => !i.at || !['film', 'episode'].includes(i.k) || kv().settings.services.includes(i.at);
+const FREE = new Set(['Internet Archive']); // needs no subscription, so it's never switched off
+export const hasService = i => !i.at || !['film', 'episode'].includes(i.k) || FREE.has(i.at) || kv().settings.services.includes(i.at);
 
 // ---- taste ----
 export function taste() {

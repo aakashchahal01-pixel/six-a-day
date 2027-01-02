@@ -6,7 +6,7 @@ import * as C from './recap.js';
 import * as IO from './io.js';
 import { stars } from './review.js';
 import { GLOW } from './mark.js';
-export function lookback({ $, esc, ic, show, nav, act, save, toast, render, row, short, hm, art, KN }) {
+export function lookback({ most, drawn, $, esc, ic, show, nav, act, save, toast, render, row, short, hm, art, KN }) {
   const plural = (n, a) => `${n.toLocaleString('en-IN')} ${a}${n === 1 ? '' : 's'}`, KP = { film: 'Films', series: 'Series', episode: 'Episodes', video: 'Videos', article: 'Articles', album: 'Albums', podcast: 'Podcasts', book: 'Books' }, one = n => (Math.round(n * 10) / 10).toFixed(1);
 
   // ---- diary ----
@@ -16,7 +16,7 @@ export function lookback({ $, esc, ic, show, nav, act, save, toast, render, row,
   const entry = l => row(l, l.review?.trim() ? `<span class="say">${esc(l.review.trim())}</span>` : '');
   function diary(ls) { // grouped by month, or by rating when that's the order
     const by = f.sort === 'top' ? [...ls].sort((a, b) => (b.rating || 0) - (a.rating || 0)) : ls, name = l => f.sort === 'top' ? (l.rating ? `<span aria-label="${l.rating} out of 5">${stars(l.rating)}</span>` : 'Not rated') : l.date ? P.asDate(l.date).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) : 'Before your diary', n = {}; for (const l of by) n[name(l)] = (n[name(l)] || 0) + 1;
-    let last = '', out = ''; for (const l of by.slice(0, 200)) { const h = name(l); if (h !== last) { out += `${last ? '</div>' : ''}<h2${f.sort === 'top' ? ' class="gold"' : ''}>${h} <span class="s">${n[h]}</span></h2><div class="list">`; last = h; } out += entry(l); } return out + (last ? '</div>' : '');
+    let last = '', out = ''; for (const l of drawn(by)) { const h = name(l); if (h !== last) { out += `${last ? '</div>' : ''}<h2${f.sort === 'top' ? ' class="gold"' : ''}>${h} <span class="s">${n[h]}</span></h2><div class="list">`; last = h; } out += entry(l); } return out + (last ? '</div>' : '') + most(by.length);
   }
   const average = ls => { const r = ls.filter(l => l.rating); return r.length > 1 ? ` · average ${one(r.reduce((n, l) => n + l.rating, 0) / r.length)}` : ''; };
   function filterSheet() {

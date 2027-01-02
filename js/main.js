@@ -24,7 +24,8 @@ const fmt = (d, o) => P.asDate(d).toLocaleDateString('en-IN', o);
 const long = d => fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }), short = d => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' });
 const dayName = d => d === P.today() ? 'Today' : d === P.plus(P.today(), 1) ? 'Tomorrow' : fmt(d, { weekday: 'long' });
 const link = u => /^https:\/\//i.test(u || '') ? u : '';
-let tab = 'today', shownDay = P.today(), step = 0, view = null, undoState = null, filter = '', addMode = 'log', addDraft = {}, newWorker = null, libKind = 'all', libLeft = false;
+let tab = 'today', shownDay = P.today(), step = 0, view = null, undoState = null, filter = '', addMode = 'log', addDraft = {}, newWorker = null, libKind = 'all', libLeft = false, most = 200; // how much of a long list is drawn; Show more adds to it
+const more = n => n > most ? `<button class="cta alt" data-a="lib-more">Show more</button>` : '', drawn = xs => xs.slice(0, most);
 
 // ---- saving ----
 async function save(msg, undo) {
@@ -156,7 +157,7 @@ function waiting(k) { // what's left in one category, as rows
 }
 const leftList = () => waitingList() + (filter ? '' : LB.downRow(libKind));
 function waitingList() {
-  if (libKind !== 'all') { const r = waiting(libKind); return r.length ? `${count(r.length, 'not finished yet')}<div class="list">${r.slice(0, 200).map(x => x()).join('')}</div>` : filter ? nothing('Nothing matches', 'Try part of a title or a name.') : nothing('Nothing left here', libKind === 'book' ? 'No unread books on your shelf.' : 'You\'ve been through everything in this category.'); }
+  if (libKind !== 'all') { const r = waiting(libKind); return r.length ? `${count(r.length, 'not finished yet')}<div class="list">${drawn(r).map(x => x()).join('')}</div>${more(r.length)}` : filter ? nothing('Nothing matches', 'Try part of a title or a name.') : nothing('Nothing left here', libKind === 'book' ? 'No unread books on your shelf.' : 'You\'ve been through everything in this category.'); }
   const all = LIB.slice(1).map(([k, n]) => [k, n, waiting(k)]).filter(x => x[2].length), just = filter ? [] : justIn();
   return (just.length ? `<h2>Just added</h2><div class="list">${just.slice(0, 5).map(newRow).join('')}</div>` : '') + all.map(([k, n, r]) => `<h2>${n} <span class="s">${r.length}</span></h2><div class="list">${r.slice(0, 3).map(x => x()).join('')}</div>${r.length > 3 ? `<button class="cta alt" data-a="lib-kind" data-k="${k}">See all ${r.length}</button>` : ''}`).join('') || nothing('Nothing matches', 'Try part of a title or a name.');
 }
@@ -180,7 +181,7 @@ ${LB.mine()}${MV.mine()}
 <h2>Your picks</h2><div class="menu"><button data-a="setup">Taste and services</button><button data-a="paste">Paste titles you've seen</button><button data-a="top"><span>Monthly top-up</span><span class="s">${S.kv.topup ? short(S.kv.topup) : 'Not yet'}</span></button><button data-a="kinds"><span>What to plan each day</span><span class="s">${s.kinds.length} of 6</span></button>${S.kv.pause ? '<button data-a="resume">Resume my plan</button>' : '<button data-a="pause">Pause for a while</button>'}</div>
 <h2>New picks</h2><p class="s">${{ ok: `New titles are found for you twice a week. The last look was ${short(P.iso(new Date(hl.ran || Date.now())))}.`, stopped: `Automatic updates seem to have stopped. The last one was ${short(P.iso(new Date(hl.ran || Date.now())))}. Your current picks still work, and a monthly top-up adds more.`, none: 'New titles will arrive twice a week once the first update has run.' }[hl.state]}</p><div class="menu"><button data-a="check"><span>Check for new picks</span><span class="s">${hl.added ? 'Last added ' + short(hl.added) : 'Updated ' + short(i.updated)}</span></button></div>
 <h2>About</h2>
-<p class="src">Nothing you log leaves this device unless you share it. When you add a book, its title and author are looked up in Open Library. When you check a top-up, its titles are looked up at Apple, Wikidata and YouTube. Series details from <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA</a>. Film facts from <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a>. Book details and covers from <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a>. Album and podcast details and covers from Apple. Video pictures from YouTube.</p><div class="sign">${mark(7, 7, LOGO)}<b>Marque</b></div>`;
+<p class="src">Nothing you log leaves this device unless you share it. When you add a book, its title and author are looked up in Open Library. When you check a top-up, its titles are looked up at Apple, Wikidata and YouTube. Series details from <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA</a>. Film and album facts from <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a>. Book details and covers from <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a>. Free classic films come from the <a href="https://archive.org" target="_blank" rel="noopener">Internet Archive</a> and need no subscription. Album and podcast details and covers from Apple. Video pictures from YouTube.</p><div class="sign">${mark(7, 7, LOGO)}<b>Marque</b></div>`;
 }
 
 // ---- first opening ----
@@ -263,7 +264,7 @@ ${ok.length ? `<button class="cta" data-a="top-add">Add ${ok.length === 1 ? 'it'
 
 // ---- every tap ----
 const A = {
-  tab: e => { tab = e.k; close(); hush(); render(true); },
+  tab: e => { most = 200; tab = e.k; close(); hush(); render(true); },
   toast: () => { const f = undoState; undoState = null; toastEl.hidePopover(); f?.(); },
   close, next: () => { step++; render(true); }, back: () => { step--; if (step < 1 && S.kv.settings.setup) { step = 0; tab = 'me'; S.kv.redo = false; } render(true); },
   'setup-from': () => { close(); A.setup(); }, setup: () => { step = 1; S.kv.redo = true; render(true); },
@@ -318,18 +319,18 @@ const A = {
   'top-open': e => { const r = topList[+e.k]; if (!r) return; r.ok = true; r.i.chk = ''; setTimeout(() => { if (sheet.open) topResult(); }, 400); },
   'top-add': () => { const ok = topList.filter(r => r.ok === true); topList = []; close(); act(() => T.addAll(ok, P.today()), n => `${n} ${n === 1 ? 'pick' : 'picks'} added`); },
   reload: () => { newWorker?.postMessage('go'); },
-  'lib-kind': e => { libKind = e.k; render(); scrollTo(0, 0); }, 'lib-left': e => { libLeft = !!e.k; render(); scrollTo(0, 0); }, 'lib-item': e => peek(e.id),
+  'lib-more': () => { most += 200; const y = scrollY; render(); scrollTo(0, y); }, 'lib-kind': e => { most = 200; libKind = e.k; render(); scrollTo(0, 0); }, 'lib-left': e => { most = 200; libLeft = !!e.k; render(); scrollTo(0, 0); }, 'lib-item': e => peek(e.id),
   'lib-done': e => { const n = P.addLog(P.item(e.id), P.today()); save(); finish(n.id); }, 'lib-seen': e => { close(); act(() => { P.addLog(P.item(e.id), null, 'seen'); }, 'Added to your history'); }, 'lib-no': e => { close(); act(() => { S.kv.no.push(e.id); }, 'Got it. Fewer like that.'); },
   'lib-days': e => show(`${nav(`<button data-a="lib-item" data-id="${esc(e.id)}">Back</button>`)}<div class="body"><h2 id="sh" class="ttl" style="margin:0 0 4px">Put it on which day?</h2><p class="s">What was there goes back in the pile.</p><div class="menu">${futureDays().map(d => `<button data-a="tip-day" data-id="${esc(e.id)}" data-d="${d}">${short(d)}</button>`).join('')}</div></div>`)
 };
 const BK = books({ $, esc, ic, show, nav, act, save, toast, render, close, chooseFile, short, hm, sheet, stars: R.stars, finishSheet: finish, onBooks: () => tab === 'books', go: (t, quietly) => { tab = t; if (!quietly) hush(); render(true); } });
 Object.assign(A, BK.A);
-const LB = lookback({ $, esc, ic, show, nav, act, save, toast, render, row: logRow, short, hm, art, KN }); Object.assign(A, LB.A);
+const LB = lookback({ most: more, drawn, $, esc, ic, show, nav, act, save, toast, render, row: logRow, short, hm, art, KN }); Object.assign(A, LB.A);
 const MV = mindview({ $, esc, ic, show, nav, save, render, close, art, face, KN }); Object.assign(A, MV.A);
 const pickBackup = () => chooseFile('.json,application/json', async f => { const b = IO.readBackup(await f.text()); pending = b; const n = Object.keys(b.log).length, mine = P.logs().length; ask('Restore this backup?', `Made on ${new Date(b.exported).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}, with ${n} ${n === 1 ? 'entry' : 'entries'}. ${mine ? `You have ${mine} here now. I'll keep a safety copy first.` : ''}`, `${mine ? '<button class="cta" data-a="restore-go" data-k="merge">Add to what I have</button><button class="cta alt" data-a="restore-go" data-k="replace">Replace everything here</button>' : '<button class="cta" data-a="restore-go" data-k="replace">Restore it</button>'}`); });
 function refit() { // after taste or services change: future picks they have seen, or can't get, are replaced
   if (!Object.keys(S.days).length) { P.ensure(); return; }
-  for (const d of P.dates()) if (d >= P.today()) for (const p of [...S.days[d].picks]) { const i = P.item(p.id); if (!i || P.logFor(p.id) || p.k === 'episode' || i.from !== undefined) continue; if (P.isSeen(i) || (i.k === 'film' && !S.kv.settings.services.includes(i.at))) { const n = P.candidates(p.k, d, i.min)[0]; if (n) p.id = n.id; else S.days[d].picks = S.days[d].picks.filter(x => x !== p); } }
+  for (const d of P.dates()) if (d >= P.today()) for (const p of [...S.days[d].picks]) { const i = P.item(p.id); if (!i || P.logFor(p.id) || p.k === 'episode' || i.from !== undefined) continue; if (P.isSeen(i) || !P.hasService(i)) { const n = P.candidates(p.k, d, i.min)[0]; if (n) p.id = n.id; else S.days[d].picks = S.days[d].picks.filter(x => x !== p); } }
   P.relay();
 }
 function keep() { const f = $('#addform'); if (f) for (const x of f.elements) if (x.name) addDraft[x.name] = x.value; }
