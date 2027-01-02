@@ -1,7 +1,7 @@
 // Counts things in the history: periods, habits and taste. Touches no screen and changes nothing, so it can be tested alone.
 import { S } from './store.js';
-import { logs, item, iso, asDate, plus, today, taste, KINDS, START } from './plan.js';
-import { all, minutesOn } from './books.js';
+import { logs, item, iso, asDate, plus, today, taste, doneOn, KINDS, START } from './plan.js';
+import { reads as read, minutesOn } from './books.js';
 export const TAG = { mind: 'Mind-bending', scifi: 'Sci-fi', world: 'World cinema', india: 'Indian stories', dhh: 'Indian hip hop', hiphop: 'Hip hop', doc: 'Documentaries', psych: 'Psychology', comm: 'Communication', anim: 'Animation', film: 'Film craft', classic: 'Classics', qawwali: 'Qawwali', maths: 'Maths', soul: 'Soul', story: 'True stories' };
 export const tagName = t => TAG[t] || t[0].toUpperCase() + t.slice(1);
 const EYE = new Set(['film', 'series', 'episode', 'video', 'article']), monday = d => plus(d, -((asDate(d).getDay() + 6) % 7)), day = (d, o) => asDate(d).toLocaleDateString('en-IN', o);
@@ -12,13 +12,13 @@ export function period(kind, d) { // the week (Monday to Sunday), month or year 
   return { kind: 'year', from: d.slice(0, 4) + '-01-01', to: d.slice(0, 4) + '-12-31', name: d.slice(0, 4) };
 }
 export const shift = (p, n) => period(p.kind, n < 0 ? plus(p.from, -1) : plus(p.to, 1));
-export const done = () => logs().filter(l => l.date && l.status === 'done');
-export const first = () => [...done().map(l => l.date), ...all().flatMap(b => b.reads.map(r => r.d))].sort()[0] || null;
+export const done = () => logs().filter(l => l.date >= START && l.status === 'done'); // everything counted starts on Day 1
+export const first = () => [...done().map(l => l.date), ...read().map(r => r.d)].sort()[0] || null;
 const byRating = (a, b) => b.rating - a.rating || (a.date < b.date ? 1 : a.date > b.date ? -1 : a.created < b.created ? 1 : -1);
 const tally = xs => Object.entries(xs.reduce((o, x) => (o[x] = (o[x] || 0) + 1, o), {})).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
 
 export function recap(p) {
-  const ls = done().filter(l => l.date >= p.from && l.date <= p.to).sort((a, b) => a.date + a.created < b.date + b.created ? -1 : 1), reads = all().flatMap(b => b.reads).filter(r => r.d >= p.from && r.d <= p.to), perDay = {};
+  const ls = done().filter(l => l.date >= p.from && l.date <= p.to).sort((a, b) => a.date + a.created < b.date + b.created ? -1 : 1), reads = read().filter(r => r.d >= p.from && r.d <= p.to), perDay = {};
   for (const l of ls) perDay[l.date] = (perDay[l.date] || 0) + 1;
   const active = [...new Set([...Object.keys(perDay), ...reads.map(r => r.d)])].sort(), sum = f => ls.filter(f).reduce((n, l) => n + (l.min || 0), 0), kinds = {}, rated = ls.filter(l => l.rating).sort(byRating);
   for (const l of ls) kinds[l.k] = (kinds[l.k] || 0) + 1;
@@ -32,14 +32,14 @@ export function recap(p) {
 }
 
 export function longest() { // the longest run ever. Busy and paused days don't break it, the same as the streak on Me
-  const on = new Set([...done().map(l => l.date), ...all().flatMap(b => b.reads.map(r => r.d))]), f = first(); if (!f) return 0; let n = 0, best = 0;
+  const on = new Set([...done().map(l => l.date), ...read().map(r => r.d)]), f = first(); if (!f) return 0; let n = 0, best = 0;
   for (let d = f, e = today(); d <= e; d = plus(d, 1)) { if (on.has(d)) best = Math.max(best, ++n); else if (!['busy', 'paused'].includes(S.days[d]?.mode) && !(S.kv.pause && d >= S.kv.pause.from) && d !== e) n = 0; }
   return best;
 }
 export function habits(now = today(), weeks = 16) {
-  const from = plus(monday(now), -7 * (weeks - 1)), count = {}; for (const l of done()) if (l.date >= from) count[l.date] = (count[l.date] || 0) + 1; for (const b of all()) for (const r of b.reads) if (r.d >= from) count[r.d] = (count[r.d] || 0) + 1;
+  const from = plus(monday(now), -7 * (weeks - 1)), count = {}; for (const l of done()) if (l.date >= from) count[l.date] = (count[l.date] || 0) + 1; for (const r of read()) if (r.d >= from) count[r.d] = (count[r.d] || 0) + 1;
   const grid = Array.from({ length: weeks * 7 }, (_, i) => { const d = plus(from, i); return { d, n: d > now ? -1 : count[d] || 0 }; });
-  const since = [plus(now, -27), START].sort()[1], kinds = KINDS.map(k => { let of = 0, did = 0; for (const [d, x] of Object.entries(S.days)) if (d >= since && d <= now && x.mode === 'normal') for (const p of x.picks) if (p.k === k) { of++; if (logs().some(l => l.lib === p.id && l.status === 'done')) did++; } return { k, of, did }; }).filter(x => x.of);
+  const since = [plus(now, -27), START].sort()[1], kinds = KINDS.map(k => { let of = 0, did = 0; for (const [d, x] of Object.entries(S.days)) if (d >= since && d <= now && x.mode === 'normal') for (const p of x.picks) if (p.k === k) { of++; if (doneOn(d, p.id)?.status === 'done') did++; } return { k, of, did }; }).filter(x => x.of);
   const ls = done(), wd = Array(7).fill(0); for (const l of ls) wd[(asDate(l.date).getDay() + 6) % 7]++;
   return { grid, kinds, wd, sure: new Set(ls.map(l => l.date)).size >= 14, n: grid.reduce((a, x) => a + Math.max(0, x.n), 0) };
 }

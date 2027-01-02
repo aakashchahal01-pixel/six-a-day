@@ -2,7 +2,7 @@
 // A book: { id, t, by, y, p pages, c cover, key, st: unread|reading|finished|dropped, slot 1 main 2 second, page, start,
 //           reads: [{ d, from, to, min, tp }], notes: [{ id, k, p, t, at }], mem: [3], due, round, m: ok|wait|ask|typed, cand }
 import { S } from './store.js';
-import { norm, today, plus, uid, logs, addLog } from './plan.js';
+import { norm, today, plus, uid, logs, addLog, START } from './plan.js';
 export const all = () => Object.values(S.books);
 export const cfg = () => S.kv.reading ??= { goal: 15 };
 export const reading = () => all().filter(b => b.st === 'reading').sort((a, b) => a.slot - b.slot);
@@ -199,7 +199,8 @@ export function newGoal(now = today()) { // only ever a suggestion, at most ever
   const avg = days.reduce((a, d) => a + minutesOn(d), 0) / days.length, to = Math.min(90, Math.max(5, Math.round(avg / 5) * 5));
   return avg > c.goal * 1.35 || avg < c.goal * .65 ? (to === c.goal ? null : to) : null;
 }
-export const pagesRead = () => all().reduce((a, b) => a + b.reads.reduce((x, e) => x + e.to - e.from, 0), 0);
+export const reads = () => all().flatMap(b => b.reads).filter(r => r.d >= START); // the ones that count, from Day 1
+export const pagesRead = () => reads().reduce((x, e) => x + e.to - e.from, 0);
 
 // ---- remembering ----
 export function setMem(b, i, text) { b.mem[i] = text; if (b.mem.some(x => x.trim())) { if (!b.due && !b.round) b.due = plus(today(), 21); } else b.due = null; touch(b); }
