@@ -3,9 +3,15 @@
 import { S, file } from './store.js';
 const KINDS = ['film', 'episode', 'video', 'article', 'album', 'podcast'];
 
+// a long series arrives as one short line an episode, and is opened out here
+export function unpack(l) {
+  for (const s of l?.series || []) if (s?.pk) { const { e, lines, asks, next, matter, warn, ...p } = s.pk; s.eps = [];
+    e.forEach(([a, n, t, min], x) => { const id = `e-${s.id}-${a}-${n}`; l.items[id] = { id, k: 'episode', t: /^Episode \d+$/.test(t) ? `${s.t}, episode ${n}` : t, by: `${s.t}, season ${a}, episode ${n}`, series: s.id, s: a, n, min, at: s.at, ...p, why: lines[x % lines.length], warn: x ? '' : warn, matter, fact: '', next: e[x + 1] ? `The next one: ${e[x + 1][2]}.` : next, ask: asks[x % asks.length] }; s.eps.push(id); }); delete s.pk; }
+  return l;
+}
 export function check(l) {
   if (l?.schema !== 1 || !l.items || !Array.isArray(l.weeks) || !Array.isArray(l.series) || !Array.isArray(l.spares) || !Array.isArray(l.taste)) throw Error('The library file has the wrong shape');
-  const ids = Object.keys(l.items); if (ids.length < 100) throw Error('The library file is too small');
+  unpack(l); const ids = Object.keys(l.items); if (ids.length < 100) throw Error('The library file is too small');
   for (const id of ids) { const i = l.items[id]; if (i.id !== id || !KINDS.includes(i.k) || !i.t || !i.why || !(i.min > 0) || !/^https:\/\//.test(i.url)) throw Error('Bad item: ' + id); }
   const used = new Set();
   for (const id of [...l.weeks.flatMap(w => w.days.flat()), ...l.spares, ...l.series.flatMap(s => s.eps)]) { if (!l.items[id]) throw Error('Missing item: ' + id); if (used.has(id)) throw Error('Repeated item: ' + id); used.add(id); }
@@ -70,4 +76,4 @@ export function health() { // how the automatic updates are doing, judged only f
   const f = S.fresh, seen = S.kv.checked ? Date.parse(S.kv.checked) : 0; if (!f) return { state: 'none' };
   const gap = (seen - Date.parse(f.ran)) / 864e5; return { state: gap > 10 ? 'stopped' : 'ok', ran: f.ran, added: f.added, n: Object.values(f.items).filter(i => i.on === f.added && i.k !== 'episode').length };
 }
-export const arrivals = now => { const f = S.fresh; return f ? Object.values(f.items).filter(i => i.k !== 'episode' && i.on >= now).sort((a, b) => a.on < b.on ? 1 : a.on > b.on ? -1 : 0) : []; };
+export const arrivals = now => { const f = S.fresh, cut = new Set(S.lib.cut || []); return f ? Object.values(f.items).filter(i => !cut.has(i.id) && i.k !== 'episode' && i.on >= now).sort((a, b) => a.on < b.on ? 1 : a.on > b.on ? -1 : 0) : []; };
